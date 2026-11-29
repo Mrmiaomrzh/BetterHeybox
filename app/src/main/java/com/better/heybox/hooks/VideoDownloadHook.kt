@@ -27,10 +27,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.better.heybox.App
+import com.better.heybox.HeyboxBuilds
 import com.better.heybox.MainModule
 import com.better.heybox.ThemeUtils
 import com.better.heybox.VideoDownloadManager
-import com.better.heybox.VersionUtils
 import com.better.heybox.ViewUtils
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -44,13 +44,7 @@ class VideoDownloadHook(private val module: MainModule) {
     @Suppress("UNCHECKED_CAST")
     private fun hookW(cl: ClassLoader) {
         val context = App.resolveAppContext()
-        val hasVerifiedA0 = VersionUtils.isHeyboxBuild(context, "1.3.400", 1149L) ||
-            VersionUtils.isHeyboxBuild(context, "1.3.401", 1150L) ||
-            VersionUtils.isHeyboxBuild(context, "1.3.401", 1151L) ||
-            VersionUtils.isHeyboxBuild(context, "1.3.402", 1152L) ||
-            VersionUtils.isHeyboxBuild(context, "1.3.402", 1153L) ||
-            VersionUtils.isHeyboxBuild(context, "1.3.402", 1154L) ||
-            VersionUtils.isHeyboxBuild(context, "1.3.402", 1155L)
+        val hasVerifiedA0 = HeyboxBuilds.isVerified(context)
         val targets = mutableListOf(
             "setVideoRes" to arrayOf(String::class.java),
             "setVideoRes" to arrayOf(String::class.java, Map::class.java),

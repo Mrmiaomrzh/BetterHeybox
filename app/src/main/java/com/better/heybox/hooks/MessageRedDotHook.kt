@@ -7,9 +7,9 @@ import android.view.View
 import android.widget.TextView
 import com.better.heybox.App
 import com.better.heybox.Checkpoint
+import com.better.heybox.HeyboxBuilds
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
-import com.better.heybox.VersionUtils
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 import java.util.ArrayList
@@ -47,15 +47,9 @@ class MessageRedDotHook(private val module: MainModule) {
     private fun hookUnreadFlag(cl: ClassLoader): Boolean {
         return try {
             val context = App.resolveAppContext()
-            // These builds use f.v() to read HAS_UNREAD_MSG; older builds used c.v().
-            val cacheClass = if (VersionUtils.isHeyboxBuild(context, "1.3.400", 1149L) ||
-                VersionUtils.isHeyboxBuild(context, "1.3.401", 1150L) ||
-                VersionUtils.isHeyboxBuild(context, "1.3.401", 1151L) ||
-                VersionUtils.isHeyboxBuild(context, "1.3.402", 1152L) ||
-                VersionUtils.isHeyboxBuild(context, "1.3.402", 1153L) ||
-                VersionUtils.isHeyboxBuild(context, "1.3.402", 1154L) ||
-                VersionUtils.isHeyboxBuild(context, "1.3.402", 1155L)
-            ) "com.max.hbcache.f" else "com.max.hbcache.c"
+            // 1.3.400 这批 build 用 f.v() 读 HAS_UNREAD_MSG，更老的 build 用 c.v()。
+            val cacheClass =
+                if (HeyboxBuilds.isVerified(context)) "com.max.hbcache.f" else "com.max.hbcache.c"
             val cls: Class<*> = Class.forName(cacheClass, false, cl)
             val getter = cls.getDeclaredMethod(UNREAD_METHOD)
             require(Modifier.isStatic(getter.modifiers) && getter.returnType == Boolean::class.javaPrimitiveType) {

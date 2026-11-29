@@ -17,7 +17,7 @@
 > 本项目授权条款以 [`LICENSE`](LICENSE)为准，
 
 > [!Note]
-> 当前支持小黑盒 1.3.396、1.3.397、1.3.398、1.3.399、1.3.400.3.401、1.3.402、1.3.403、[1.3.404](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.404-1159/Release-1.3.404.1159.-20261128.apk) 版本，其他版本出现的问题不会进行处理
+> 当前支持小黑盒 1.3.396、1.3.397、1.3.398、1.3.399、1.3.400、1.3.401、1.3.402、1.3.403、[1.3.404](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.404-1159/Release-1.3.404.1159.-20261128.apk) 版本，其他版本出现的问题不会进行处理
 
 > [!WARNING]
 > 使用免Root框架`「NPatch」`时，需要选择`破解签名校验`为`Extreme`，不然会有缺少参数闪退的问题

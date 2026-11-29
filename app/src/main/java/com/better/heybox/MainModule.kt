@@ -827,22 +827,7 @@ class MainModule private constructor(private val param: PackageParam) {
         const val TARGET_PKG = "com.max.xiaoheihe"
 
         @JvmField
-        val SUPPORTED_HEYBOX_VERSIONS: Set<String> =
-            java.util.Collections.unmodifiableSet(
-                java.util.LinkedHashSet(
-                    java.util.Arrays.asList(
-                        "1.3.396",
-                        "1.3.397",
-                        "1.3.398",
-                        "1.3.399",
-                        "1.3.400",
-                        "1.3.401",
-                        "1.3.402",
-                        "1.3.403",
-                        "1.3.404"
-                    )
-                )
-            )
+        val SUPPORTED_HEYBOX_VERSIONS: Set<String> = HeyboxBuilds.SUPPORTED_VERSIONS
 
         @Volatile
         private var sInstance: MainModule? = null

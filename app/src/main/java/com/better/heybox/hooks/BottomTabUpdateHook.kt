@@ -2,23 +2,19 @@ package com.better.heybox.hooks
 
 import android.util.Log
 import com.better.heybox.App
+import com.better.heybox.HeyboxBuilds
 import com.better.heybox.MainModule
-import com.better.heybox.VersionUtils
 import java.lang.reflect.Method
 
 /** Freeze the last cached bottom-tab configuration on the analyzed host build. */
 class BottomTabUpdateHook(private val module: MainModule) {
     fun install(cl: ClassLoader) {
         val context = App.resolveAppContext()
-        if (!VersionUtils.isHeyboxBuild(context, "1.3.400", 1149L) &&
-            !VersionUtils.isHeyboxBuild(context, "1.3.401", 1150L) &&
-            !VersionUtils.isHeyboxBuild(context, "1.3.401", 1151L) &&
-            !VersionUtils.isHeyboxBuild(context, "1.3.402", 1152L) &&
-            !VersionUtils.isHeyboxBuild(context, "1.3.402", 1153L) &&
-            !VersionUtils.isHeyboxBuild(context, "1.3.402", 1154L) &&
-            !VersionUtils.isHeyboxBuild(context, "1.3.402", 1155L)
-        ) {
-            module.logd(Log.WARN, MainModule.TAG, "禁止底栏热更新：仅支持小黑盒 1.3.400 (1149)、1.3.401 (1150/1151)、1.3.402 (1152/1153/1154/1155)，已跳过")
+        if (!HeyboxBuilds.isVerified(context)) {
+            module.logd(
+                Log.WARN, MainModule.TAG,
+                "禁止底栏热更新：仅支持小黑盒 " + HeyboxBuilds.describe() + "，已跳过"
+            )
             return
         }
         val targets = try {

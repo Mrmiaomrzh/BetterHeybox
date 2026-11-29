@@ -35,6 +35,7 @@ import com.better.heybox.CommentPanelSettings
 import com.better.heybox.DexKitResolver
 import com.better.heybox.Diagnostics
 import com.better.heybox.GlassProvider
+import com.better.heybox.HeyboxBuilds
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.HeyboxTargets
 import com.better.heybox.LogRecorder
@@ -42,7 +43,6 @@ import com.better.heybox.MainModule
 import com.better.heybox.log.LogWriterStats
 import com.better.heybox.PreferenceReceiver
 import com.better.heybox.ThemeUtils
-import com.better.heybox.VersionUtils
 import com.better.heybox.liquidglass.GlassSettingsSheet
 import com.better.heybox.liquidglass.LiquidGlassInstaller
 
@@ -3376,11 +3376,7 @@ class SettingsEntryHook(private val module: MainModule) {
             }
             groups.add(buildBottomTabGroup(activity))
             groups.add(buildMessageRedDotGroup())
-            if (VersionUtils.isHeyboxBuildAtLeast(
-                    activity, EXPERIMENTAL_HEYBOX_VERSION,
-                    EXPERIMENTAL_HEYBOX_MIN_CODE
-                ) || VersionUtils.isHeyboxBuild(activity, "1.3.402", 1155L)
-            ) {
+            if (HeyboxBuilds.supportsSingleColumnFeed(activity)) {
                 groups.add(
                     SettingsGroup(
                         "实验性功能", arrayOf(
@@ -4802,7 +4798,7 @@ class SettingsEntryHook(private val module: MainModule) {
             )
             return SettingsGroup(
                 "底部导航栏", arrayOf(
-                    SwitchDef("禁止底栏热更新", "保留已有底栏策略和图标；仅支持 1.3.400 (1149)、1.3.401 (1150/1151)、1.3.402 (1152/1153/1154/1155)，重启生效", App.KEY_BLOCK_BOTTOM_TAB_UPDATE, false, true),
+                    SwitchDef("禁止底栏热更新", "保留已有底栏策略和图标；仅支持 " + HeyboxBuilds.describe() + "，重启生效", App.KEY_BLOCK_BOTTOM_TAB_UPDATE, false, true),
                     SwitchDef("隐藏「" + home + "」", null, App.KEY_HIDE_TAB_HOME, false, true),
                     SwitchDef("隐藏「" + slot2 + "」", null, App.KEY_HIDE_TAB_HOT, false, true),
                     SwitchDef("隐藏「" + slot4 + "」", null, App.KEY_HIDE_TAB_GAME, false, true),
@@ -4816,8 +4812,6 @@ class SettingsEntryHook(private val module: MainModule) {
         }
 
         private const val TITLE_GENERAL = "通用"
-        private const val EXPERIMENTAL_HEYBOX_VERSION = "1.3.396"
-        private const val EXPERIMENTAL_HEYBOX_MIN_CODE = 1134L
 
         private const val PAGE_ADS = "ads"
         private const val PAGE_UI = "ui"

@@ -49,6 +49,9 @@ class FeedRefreshUndoHook(private val module: MainModule) {
     @Volatile
     private var pendingScroll: PendingScroll? = null
 
+    @Volatile
+    private var coldStartScrollAt = 0L
+
     private val controllerRvs = WeakHashMap<Any, WeakReference<Any>>()
 
     fun install(cl: ClassLoader) {
@@ -283,6 +286,18 @@ class FeedRefreshUndoHook(private val module: MainModule) {
                     if (result != null && uiState.isInstance(result) &&
                         module.isEnabled(App.KEY_FEED_KEEP_PREVIOUS, false)
                     ) {
+                        val restoredTip = try {
+                            (getItems.invoke(result) as? List<*>)?.let { findTipIndex(it) } ?: -1
+                        } catch (t: Throwable) {
+                            -1
+                        }
+                        if (restoredTip > 0) {
+                            coldStartScrollAt = SystemClock.uptimeMillis()
+                            module.logd(
+                                Log.INFO, MainModule.TAG,
+                                "首页缓存读回「上次浏览」旧块(tip=" + restoredTip + ")，标记冷启动回顶"
+                            )
+                        }
                         val stripped = stripCachedState(copyLayout, result, getItems, getLastLoaded)
                         if (stripped != null) {
                             module.logd(Log.INFO, MainModule.TAG, "首页缓存裁剪: 读回时去掉「上次浏览」旧块")
@@ -345,12 +360,15 @@ class FeedRefreshUndoHook(private val module: MainModule) {
                 try {
                     val ctrl = chain.instanceOrNull
                     if (ctrl != null && isTargetController(ctrl) &&
-                        module.isEnabled(App.KEY_FEED_KEEP_PREVIOUS, false) &&
-                        shouldScroll(chain.arg(0))
+                        module.isEnabled(App.KEY_FEED_KEEP_PREVIOUS, false)
                     ) {
+                        val models = chain.arg(0)
                         val rv = synchronized(controllerRvs) { controllerRvs[ctrl]?.get() }
                         if (rv != null) {
-                            scrollToTop(rv)
+                            when {
+                                shouldScroll(models) -> scrollToTop(rv, "刷新")
+                                consumeColdStartScroll(models) -> scrollToTop(rv, "冷启动", settle = true)
+                            }
                         }
                     }
                 } catch (t: Throwable) {
@@ -386,15 +404,40 @@ class FeedRefreshUndoHook(private val module: MainModule) {
         return false
     }
 
-    private fun scrollToTop(rv: Any) {
+    private fun consumeColdStartScroll(models: Any?): Boolean {
+        val at = coldStartScrollAt
+        if (at == 0L) {
+            return false
+        }
+        if (SystemClock.uptimeMillis() - at > COLD_START_WINDOW_MS) {
+            coldStartScrollAt = 0L
+            return false
+        }
+        val list = models as? List<*> ?: return false
+        if (list.isEmpty()) {
+            return false
+        }
+        coldStartScrollAt = 0L
+        return true
+    }
+
+    private fun scrollToTop(rv: Any, reason: String, settle: Boolean = false) {
+        coldStartScrollAt = 0L
         val view = rv as? android.view.View ?: return
         view.post {
-            try {
-                rv.javaClass.getMethod("scrollToPosition", java.lang.Integer.TYPE).invoke(rv, 0)
-                module.logd(Log.INFO, MainModule.TAG, "首页刷新完成，已滚到新内容第一条")
-            } catch (t: Throwable) {
-                module.logd(Log.WARN, MainModule.TAG, "首页刷新回顶调用失败: " + t)
+            scrollToTopOnce(rv, reason)
+            if (settle) {
+                view.postDelayed({ scrollToTopOnce(rv, reason) }, COLD_START_SETTLE_MS)
             }
+        }
+    }
+
+    private fun scrollToTopOnce(rv: Any, reason: String) {
+        try {
+            rv.javaClass.getMethod("scrollToPosition", java.lang.Integer.TYPE).invoke(rv, 0)
+            module.logd(Log.INFO, MainModule.TAG, "首页回顶(" + reason + ")，已滚到新内容第一条")
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "首页回顶(" + reason + ")调用失败: " + t)
         }
     }
 
@@ -568,6 +611,8 @@ class FeedRefreshUndoHook(private val module: MainModule) {
         private const val MAX_PREVIOUS_ITEMS = 30
         private const val MAX_CACHED_ITEMS = 300
         private const val SCROLL_WINDOW_MS = 8000L
+        private const val COLD_START_WINDOW_MS = 20000L
+        private const val COLD_START_SETTLE_MS = 500L
 
 
 
