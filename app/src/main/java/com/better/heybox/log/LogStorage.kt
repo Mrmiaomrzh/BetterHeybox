@@ -14,5 +14,7 @@ interface LogStorage {
 
     fun sizeInfo(): String
 
+    fun sizeInfoEnglish(): String = sizeInfo()
+
     fun clear(): String?
 }

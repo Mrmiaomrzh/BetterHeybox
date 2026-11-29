@@ -45,7 +45,7 @@ object Checkpoint {
             }
         }
         Log.i(TAG, msg)
-        LogRecorder.recordEvent("检查点: " + msg)
+        LogRecorder.recordEvent("Checkpoint: " + msg)
     }
 
     @JvmStatic
@@ -62,11 +62,11 @@ object Checkpoint {
     @JvmStatic
     fun dump(maxLines: Int): String {
         if (!BuildFlags.DEBUG) {
-            return "（Release 构建未启用检查点）"
+            return "(checkpoints are disabled in release builds)"
         }
         synchronized(LOCK) {
             if (sEntries.isEmpty()) {
-                return "（暂无检查点）"
+                return "(no checkpoints recorded)"
             }
             if (sEntries.size <= maxLines) {
                 return sEntries.joinToString("\n")
@@ -78,7 +78,7 @@ object Checkpoint {
 
     private fun header(): String = String.format(
         Locale.US,
-        "===== BetterHeybox 运行检查点 =====\n构建=%s, SDK=%d, 设备=%s %s, 进程=%s",
+        "===== BetterHeybox runtime checkpoints =====\nbuild=%s, sdk=%d, device=%s %s, process=%s",
         if (BuildFlags.DEBUG) "debug" else "release",
         Build.VERSION.SDK_INT,
         Build.MANUFACTURER, Build.MODEL,

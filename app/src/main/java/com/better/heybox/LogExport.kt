@@ -17,8 +17,8 @@ object LogExport {
         appendHeader(sb, context)
         appendSummary(sb, context)
         LogRecorder.flush()
-        appendFile(sb, LogRecorder.getLogFilePath(), "日志 log.txt")
-        appendFile(sb, LogRecorder.getLogBackupFilePath(), "上一份日志 log.1.txt")
+        appendFile(sb, LogRecorder.getLogFilePath(), "Log log.txt")
+        appendFile(sb, LogRecorder.getLogBackupFilePath(), "Previous log log.1.txt")
         return sb.toString()
     }
 
@@ -27,8 +27,8 @@ object LogExport {
         val sb = StringBuilder(4096)
         appendHeader(sb, context)
         appendSummary(sb, context)
-        sb.append('\n').append("----- 诊断文件 -----\n")
-        sb.append("模块日志: ").append(LogRecorder.sizeInfo()).append('\n')
+        sb.append('\n').append("----- Diagnostic files -----\n")
+        sb.append("Module logs: ").append(LogRecorder.sizeInfoEnglish()).append('\n')
         val modulePath = LogRecorder.getLogFilePath()
         val backupPath = LogRecorder.getLogBackupFilePath()
         sb.append("log.txt: ").append(fileState(modulePath)).append('\n')
@@ -37,17 +37,20 @@ object LogExport {
     }
 
     private fun appendHeader(sb: StringBuilder, context: Context?) {
-        sb.append("========== BetterHeybox 模块日志导出 ==========\n")
+        sb.append("========== BetterHeybox module log export ==========\n")
         EnvironmentInfo.appendSummary(sb, context)
-        sb.append("构建类型: ").append(if (BuildFlags.DEBUG) "debug" else "release").append('\n')
+        sb.append("Build type: ").append(if (BuildFlags.DEBUG) "debug" else "release").append('\n')
     }
 
     private fun appendSummary(sb: StringBuilder, context: Context?) {
         sb.append('\n')
-            .append(if (isModuleProcess()) "----- 模块进程检查点 -----\n" else "----- 本进程（小黑盒）检查点 -----\n")
+            .append(
+                if (isModuleProcess()) "----- Module process checkpoints -----\n"
+                else "----- Host process checkpoints (this process) -----\n"
+            )
             .append(Checkpoint.dump()).append('\n')
 
-        sb.append('\n').append("----- 模块统计（本进程） -----\n")
+        sb.append('\n').append("----- Module stats (this process) -----\n")
             .append(ModuleStats.snapshot()).append('\n')
     }
 
@@ -55,9 +58,9 @@ object LogExport {
         App.currentProcessName().startsWith("com.better.heybox")
 
     private fun fileState(path: String?): String {
-        if (path == null) return "未配置"
+        if (path == null) return "(not configured)"
         val file = File(path)
-        return if (file.isFile) file.length().toString() + " bytes" else "不存在"
+        return if (file.isFile) file.length().toString() + " bytes" else "(missing)"
     }
 
     private fun appendFile(sb: StringBuilder, path: String?, title: String) {
@@ -76,7 +79,7 @@ object LogExport {
                 sb.append('\n')
             }
         } catch (t: Throwable) {
-            Log.e(TAG, "读取日志文件失败: $path", t)
+            Log.e(TAG, "Failed to read log file: " + path, t)
         }
     }
 

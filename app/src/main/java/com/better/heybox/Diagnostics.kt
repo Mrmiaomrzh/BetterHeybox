@@ -371,6 +371,10 @@ object Diagnostics {
 
              LSPosed logs are not included in this package; please provide them separately.
 
+             Note: module-log.txt holds raw runtime lines emitted by the module itself; those
+             lines are Chinese and are kept verbatim. summary.txt, README.txt, logcat headers
+             and application-exit-info.txt are generated in English.
+
              Note: logs may contain account or post information. Review them before sharing.
              
         """.trimIndent() + "\n"

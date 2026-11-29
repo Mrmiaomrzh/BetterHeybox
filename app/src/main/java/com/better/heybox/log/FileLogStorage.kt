@@ -171,8 +171,24 @@ class FileLogStorage(
     }
 
     override fun sizeInfo(): String {
+        val stats = logSpaceStats() ?: return "?"
+        val base = if (stats.second == 0) "无日志文件"
+        else stats.second.toString() + " 个文件 / " + (stats.first / 1024) + " KB"
+        return if (lowSpaceDropCount == 0L) base
+        else base + "（剩余空间不足丢弃 " + lowSpaceDropCount + " 次）"
+    }
+
+    override fun sizeInfoEnglish(): String {
+        val stats = logSpaceStats() ?: return "?"
+        val base = if (stats.second == 0) "no log files"
+        else stats.second.toString() + " file(s) / " + (stats.first / 1024) + " KB"
+        return if (lowSpaceDropCount == 0L) base
+        else base + " (" + lowSpaceDropCount + " drops due to low space)"
+    }
+
+    private fun logSpaceStats(): Pair<Long, Int>? {
         flush()
-        val ctx = contextProvider.get() ?: return "?"
+        val ctx = contextProvider.get() ?: return null
         val dir = File(ctx.filesDir, LogConfig.DIR_NAME)
         var total = 0L
         var count = 0
@@ -183,9 +199,7 @@ class FileLogStorage(
                 count++
             }
         }
-        val base = if (count == 0) "无日志文件" else "$count 个文件 / " + (total / 1024) + " KB"
-        return if (lowSpaceDropCount == 0L) base
-        else base + "（剩余空间不足丢弃 " + lowSpaceDropCount + " 次）"
+        return total to count
     }
 
     override fun clear(): String? {

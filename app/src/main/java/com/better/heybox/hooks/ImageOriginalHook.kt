@@ -16,10 +16,11 @@ class ImageOriginalHook(private val module: MainModule) {
     private val upgradeCount = AtomicInteger()
 
     fun install(cl: ClassLoader) {
-        if (installSchemaHook(cl)) {
-            return
+        val schemaInstalled = installSchemaHook(cl)
+        installLoaderHook(cl)
+        if (!schemaInstalled) {
+            module.logd(Log.INFO, MainModule.TAG, "图片自动原图: URL 解析入口不可用，仅启用加载入口 Hook")
         }
-        installLegacyHook(cl)
     }
 
     private fun installSchemaHook(cl: ClassLoader): Boolean {
@@ -27,11 +28,10 @@ class ImageOriginalHook(private val module: MainModule) {
             val extClass = Class.forName(IMAGE_UTIL_EXT, false, cl)
             val schemaClass = Class.forName(IMG_URL_SCHEMA, false, cl)
             val target = findResolveUrlMethod(extClass, schemaClass) ?: return false
-            val schemaCtor: Constructor<*> = schemaClass.getDeclaredConstructor(String::class.java)
-            schemaCtor.isAccessible = true
-            val ctor = schemaCtor
+            val factory = SchemaFactory(extClass, schemaClass)
             module.hook(target).intercept { chain ->
                 val result = chain.proceed()
+                val url = result as? String ?: return@intercept result
                 try {
                     val args = chain.args
                     if (args.size < 2) {
@@ -42,11 +42,15 @@ class ImageOriginalHook(private val module: MainModule) {
                     if (viewObject !is ImageView || schema == null) {
                         return@intercept result
                     }
-                    val originalUrl = resolveOriginalUrl(viewObject, result as String)
+                    val originalUrl = resolveOriginalUrl(viewObject, url)
                         ?: return@intercept result
-                    val replacement = ctor.newInstance(originalUrl)
-                    (chain.args as MutableList<Any?>)[0] = replacement
-                    logUpgrade(result, originalUrl)
+                    if (!factory.retarget(schema, originalUrl)) {
+                        val replacement = factory.create(originalUrl)
+                        if (replacement != null) {
+                            (chain.args as MutableList<Any?>)[0] = replacement
+                        }
+                    }
+                    logUpgrade(url, originalUrl)
                     originalUrl
                 } catch (t: Throwable) {
                     module.logv(MainModule.TAG, "图片自动原图: 替换 URL 失败，放行: $t")
@@ -64,12 +68,12 @@ class ImageOriginalHook(private val module: MainModule) {
         }
     }
 
-    private fun installLegacyHook(cl: ClassLoader) {
+    private fun installLoaderHook(cl: ClassLoader) {
         try {
             val loaderClass = Class.forName(HB_IMAGE_LOADER, false, cl)
             val target = findLoadMethod(loaderClass)
             if (target == null) {
-                module.logd(Log.WARN, MainModule.TAG, "图片自动原图: 未找到图片加载入口，跳过")
+                module.logv(MainModule.TAG, "图片自动原图: 未找到图片加载入口，跳过")
                 return
             }
             val expectedArgCount = target.parameterCount
@@ -101,12 +105,129 @@ class ImageOriginalHook(private val module: MainModule) {
                 chain.proceed()
             }
             module.logd(
-                Log.INFO, MainModule.TAG, "✔ 图片自动原图 Hook 已安装(旧入口): "
+                Log.INFO, MainModule.TAG, "✔ 图片自动原图 Hook 已安装(加载入口): "
                         + target.declaringClass.simpleName + "#" + target.name
                         + "(" + describe(target) + ")"
             )
         } catch (t: Throwable) {
-            module.logd(Log.ERROR, MainModule.TAG, "✘ 图片自动原图 Hook 失败", t)
+            module.logv(MainModule.TAG, "图片自动原图: 加载入口 Hook 跳过: $t")
+        }
+    }
+
+    private inner class SchemaFactory(extClass: Class<*>, schemaClass: Class<*>) {
+
+        private val candidates: List<(String) -> Any?> = buildCandidates(extClass, schemaClass)
+        private val reported = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun create(url: String): Any? {
+            for (index in candidates.indices) {
+                val candidate = candidates[index]
+                val instance = try {
+                    candidate(url)
+                } catch (t: Throwable) {
+                    null
+                } ?: continue
+                val resolved = schemaUrl(instance) ?: continue
+                if (resolved != url && !url.startsWith(resolved)) {
+                    continue
+                }
+                if (reported.compareAndSet(false, true)) {
+                    module.logd(Log.INFO, MainModule.TAG, "图片自动原图: URL Schema 构造方式 #"
+                            + index + " -> " + instance.javaClass.simpleName)
+                }
+                return instance
+            }
+            if (reported.compareAndSet(false, true)) {
+                module.logd(
+                    Log.WARN, MainModule.TAG,
+                    "图片自动原图: 未构造出 URL Schema(候选 " + candidates.size + " 个)，仅替换返回地址"
+                )
+            }
+            return null
+        }
+
+        fun retarget(existing: Any, url: String): Boolean {
+            if (schemaUrl(existing) == url) {
+                return true
+            }
+            var type: Class<*>? = existing.javaClass
+            while (true) {
+                val currentType: Class<*> = type ?: break
+                for (field in currentType.declaredFields) {
+                    if (field.type != String::class.java || Modifier.isStatic(field.modifiers)) {
+                        continue
+                    }
+                    val previous = try {
+                        field.isAccessible = true
+                        field.get(existing) as? String
+                    } catch (t: Throwable) {
+                        null
+                    } ?: continue
+                    val applied = try {
+                        field.set(existing, url)
+                        true
+                    } catch (t: Throwable) {
+                        false
+                    }
+                    if (applied && schemaUrl(existing) == url) {
+                        if (reported.compareAndSet(false, true)) {
+                            module.logd(Log.INFO, MainModule.TAG, "图片自动原图: 已改写 URL Schema 字段: "
+                                    + existing.javaClass.simpleName + "." + field.name)
+                        }
+                        return true
+                    }
+                    if (applied) {
+                        try {
+                            field.set(existing, previous)
+                        } catch (t: Throwable) {
+                            return false
+                        }
+                    }
+                }
+                type = currentType.superclass
+            }
+            return false
+        }
+
+        private fun schemaUrl(instance: Any): String? = try {
+            instance.javaClass.methods.firstOrNull {
+                it.parameterCount == 0 && it.returnType == String::class.java && it.name == "a"
+            }?.invoke(instance) as? String
+        } catch (t: Throwable) {
+            null
+        }
+
+        private fun buildCandidates(extClass: Class<*>, schemaClass: Class<*>): List<(String) -> Any?> {
+            val result = ArrayList<(String) -> Any?>()
+            for (method in extClass.declaredMethods) {
+                if (!Modifier.isStatic(method.modifiers) || method.returnType != schemaClass) {
+                    continue
+                }
+                val params = method.parameterTypes
+                if (params.size != 1 || params[0] != String::class.java) {
+                    continue
+                }
+                method.isAccessible = true
+                result.add { url: String -> runCatching { method.invoke(null, url) }.getOrNull() }
+            }
+            for (sub in schemaClass.declaredClasses) {
+                if (Modifier.isAbstract(sub.modifiers) || !schemaClass.isAssignableFrom(sub)) {
+                    continue
+                }
+                val ctor = runCatching {
+                    sub.getDeclaredConstructor(String::class.java).also { it.isAccessible = true }
+                }.getOrNull() ?: continue
+                result.add { url: String -> runCatching { ctor.newInstance(url) }.getOrNull() }
+            }
+            if (!Modifier.isAbstract(schemaClass.modifiers)) {
+                val ctor = runCatching {
+                    schemaClass.getDeclaredConstructor(String::class.java).also { it.isAccessible = true }
+                }.getOrNull()
+                if (ctor != null) {
+                    result.add { url: String -> runCatching { ctor.newInstance(url) }.getOrNull() }
+                }
+            }
+            return result
         }
     }
 

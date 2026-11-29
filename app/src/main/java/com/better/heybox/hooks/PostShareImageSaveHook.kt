@@ -28,13 +28,21 @@ class PostShareImageSaveHook(private val module: MainModule) {
                         @Suppress("UNCHECKED_CAST")
                         appendAction(actions as MutableList<Any?>, chain.arg(0) as? Context, cl)
                     } else if (gate && model != null) {
-                        module.logd(
-                            Log.INFO, MainModule.TAG,
-                            "帖子图片批量保存：开关开启但未解析到图片，跳过注入"
-                        )
+                        val modelName = model.javaClass.name
+                        if (modelName.contains("LinkPostForwardModel")) {
+                            module.logd(
+                                Log.WARN, MainModule.TAG,
+                                "帖子图片批量保存：帖子模型未解析到图片，跳过注入 (" + modelName + ")"
+                            )
+                        } else {
+                            module.logd(
+                                Log.DEBUG, MainModule.TAG,
+                                "帖子图片批量保存：非帖子分享面板，跳过注入 (" + modelName + ")"
+                            )
+                        }
                     } else if (!gate && model != null) {
                         module.logd(
-                            Log.INFO, MainModule.TAG,
+                            Log.DEBUG, MainModule.TAG,
                             "帖子图片批量保存：post_batch_images=false，跳过注入"
                         )
                     }

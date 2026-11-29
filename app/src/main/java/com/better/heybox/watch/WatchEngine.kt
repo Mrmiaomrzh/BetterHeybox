@@ -173,6 +173,14 @@ object WatchEngine {
                     continue
                 }
                 val items = WatchFetcher.fetchUserPosts(uid, WatchFetcher.FETCH_LIMIT)
+                if (WatchFetcher.throttled()) {
+                    log(
+                        Log.WARN,
+                        "接口限流，本轮停止拉取关注用户（" +
+                            (WatchFetcher.throttledRemainingMs() / 1000L) + " 秒后恢复）"
+                    )
+                    break
+                }
                 if (!WatchSeen.isBaselined(uid)) {
                     var recorded = 0
                     for (it in items) {
@@ -229,6 +237,14 @@ object WatchEngine {
             used++
             val key = "kw:" + kw.lowercase(Locale.getDefault())
             val items = WatchFetcher.fetchKeywordPosts(kw, WatchFetcher.FETCH_LIMIT)
+            if (WatchFetcher.throttled()) {
+                log(
+                    Log.WARN,
+                    "接口限流，本轮停止关键词拉流（" +
+                        (WatchFetcher.throttledRemainingMs() / 1000L) + " 秒后恢复）"
+                )
+                break
+            }
             if (!WatchSeen.isBaselined(key)) {
                 for (it in items) {
                     WatchSeen.markNew(it.linkId)
@@ -253,6 +269,14 @@ object WatchEngine {
             val name = WatchConfig.topicName(raw)
             val key = "topic:" + (if (id != null) id else name)
             val items = WatchFetcher.fetchTopicPosts(id, name, WatchFetcher.FETCH_LIMIT)
+            if (WatchFetcher.throttled()) {
+                log(
+                    Log.WARN,
+                    "接口限流，本轮停止话题拉流（" +
+                        (WatchFetcher.throttledRemainingMs() / 1000L) + " 秒后恢复）"
+                )
+                break
+            }
             if (!WatchSeen.isBaselined(key)) {
                 for (it in items) {
                     WatchSeen.markNew(it.linkId)

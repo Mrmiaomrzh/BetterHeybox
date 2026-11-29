@@ -30,6 +30,10 @@ class ImageShareHook(private val module: MainModule) {
     private var pendingImageShareMediaData: Any? = null
     private val showingBatchDialog = ThreadLocal<Boolean>()
     private val batchSaveRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val originalImageApiLock = Any()
+
+    @Volatile
+    private var originalImageApi: Pair<ClassLoader, Method>? = null
 
     fun install(cl: ClassLoader) {
         BatchImageSaveHook.handler = { context, urls, loader -> startBatchSaveUrls(context, urls, loader) }
@@ -307,31 +311,7 @@ class ImageShareHook(private val module: MainModule) {
         for (media in images) {
             var file: File? = null
             try {
-                val type = media.javaClass
-                val current = type.getMethod("U").invoke(media) as? String ?: error("图片 URL 为空")
-                val cached = type.getMethod("j").invoke(media) as? String
-                val isOrigin = type.getMethod("m").invoke(media) as Boolean
-                val url = when {
-                    isOrigin -> current
-                    !cached.isNullOrBlank() -> cached
-                    else -> {
-                        val service = Class.forName("com.max.xiaoheihe.network.i", false, cl).getMethod("a").invoke(null)
-                        val api = Class.forName("com.max.xiaoheihe.network.e", false, cl)
-                        val observable = api.getMethod("N9", String::class.java).invoke(service, current)
-
-                        val rx = Class.forName("io.reactivex.z", false, cl)
-                        val schedulerType = Class.forName("io.reactivex.h0", false, cl)
-                        val scheduler = Class.forName("io.reactivex.schedulers.b", false, cl).getMethod("d").invoke(null)
-                        val async = rx.getMethod("I5", schedulerType).invoke(observable, scheduler)
-                        val timed = rx.getMethod("E6", java.lang.Long.TYPE, java.util.concurrent.TimeUnit::class.java)
-                            .invoke(async, 20L, java.util.concurrent.TimeUnit.SECONDS)
-                        val result = rx.getMethod("o").invoke(timed)
-                        val info = result.javaClass.getMethod("getResult").invoke(result) ?: error("原图信息为空")
-                        info.javaClass.getMethod("getImgs").invoke(info) as? String ?: error("原图 URL 为空")
-                    }
-                }
-                val original = if (url.isBlank() && !isOrigin) originalFromKnownThumbnail(current)
-                    ?: error("原图接口未返回地址") else url
+                val original = resolveOriginalImageUrl(media, cl)
                 file = downloadOriginalImage(context, original)
                 if (publishBatchImage(context, file) == null) error("写入相册失败")
                 success++
@@ -347,7 +327,76 @@ class ImageShareHook(private val module: MainModule) {
         }
     }
 
+    private fun resolveOriginalImageUrl(media: Any, cl: ClassLoader): String {
+        val type = media.javaClass
+        val current = (type.getMethod("U").invoke(media) as? String)?.takeIf { it.isNotBlank() }
+            ?: error("图片 URL 为空")
+        val cached = runCatching { type.getMethod("j").invoke(media) as? String }.getOrNull()
+        val isOrigin = runCatching { type.getMethod("m").invoke(media) as Boolean }.getOrDefault(false)
+        if (isOrigin) {
+            return current
+        }
+        if (!cached.isNullOrBlank()) {
+            return cached
+        }
+        var apiFailure: Throwable? = null
+        try {
+            val fromApi = requestOriginalImageUrl(cl, current)
+            if (fromApi.isNotBlank()) {
+                return fromApi
+            }
+        } catch (t: Throwable) {
+            apiFailure = t
+        }
+        val stripped = originalFromKnownThumbnail(current)
+        if (stripped != null) {
+            module.logd(
+                Log.INFO,
+                MainModule.TAG,
+                "原图接口不可用，改用去除处理参数的原图链接: " + (apiFailure?.message ?: "接口无返回")
+            )
+            return stripped
+        }
+        throw apiFailure ?: IllegalStateException("原图接口未返回地址")
+    }
 
+    private fun requestOriginalImageUrl(cl: ClassLoader, current: String): String {
+        val method = resolveOriginalImageApiMethod(cl)
+        val service = Class.forName("com.max.xiaoheihe.network.i", false, cl).getMethod("a").invoke(null)
+            ?: error("原图接口服务为空")
+        val observable = method.invoke(service, current)
+        val rx = Class.forName("io.reactivex.z", false, cl)
+        val schedulerType = Class.forName("io.reactivex.h0", false, cl)
+        val scheduler = Class.forName("io.reactivex.schedulers.b", false, cl).getMethod("d").invoke(null)
+        val async = rx.getMethod("I5", schedulerType).invoke(observable, scheduler)
+        val timed = rx.getMethod("E6", java.lang.Long.TYPE, java.util.concurrent.TimeUnit::class.java)
+            .invoke(async, 20L, java.util.concurrent.TimeUnit.SECONDS)
+        val result = rx.getMethod("o").invoke(timed)
+        val info = result.javaClass.getMethod("getResult").invoke(result) ?: error("原图信息为空")
+        return info.javaClass.getMethod("getImgs").invoke(info) as? String ?: error("原图 URL 为空")
+    }
+
+    private fun resolveOriginalImageApiMethod(cl: ClassLoader): Method {
+        val cached = originalImageApi
+        if (cached != null && cached.first === cl) {
+            return cached.second
+        }
+        synchronized(originalImageApiLock) {
+            val again = originalImageApi
+            if (again != null && again.first === cl) {
+                return again.second
+            }
+            val apiClass = Class.forName("com.max.xiaoheihe.network.e", false, cl)
+            val resolved = apiClass.methods.firstOrNull { method ->
+                method.parameterTypes.size == 1 &&
+                        method.parameterTypes[0] == String::class.java &&
+                        method.annotations.any { it.toString().contains(ORIGINAL_IMAGE_API_PATH) }
+            } ?: error("未找到原图接口方法: " + apiClass.name + "#" + ORIGINAL_IMAGE_API_PATH)
+            module.logd(Log.INFO, MainModule.TAG, "原图接口解析完成: " + apiClass.name + "#" + resolved.name)
+            originalImageApi = cl to resolved
+            return resolved
+        }
+    }
 
     private fun originalFromKnownThumbnail(url: String): String? {
         val uri = try { Uri.parse(url) } catch (_: Exception) { return null }
@@ -613,6 +662,8 @@ class ImageShareHook(private val module: MainModule) {
     }
 
     companion object {
+
+        private const val ORIGINAL_IMAGE_API_PATH = "bbs/app/api/original/image"
 
         private fun resolveShareArrowIcon(context: Context?): Int {
             if (context == null) {

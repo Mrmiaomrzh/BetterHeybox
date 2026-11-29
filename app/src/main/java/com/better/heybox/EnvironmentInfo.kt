@@ -29,23 +29,23 @@ object EnvironmentInfo {
         val tz = TimeZone.getDefault()
         val offset = offsetText(tz.getOffset(now))
 
-        line(sb, "记录时间", formatTime(now) + " (" + tz.id + ", " + offset + ")")
-        line(sb, "模块版本", moduleVersion())
-        line(sb, "小黑盒版本", hostVersion(ctx))
+        line(sb, "Time", formatTime(now) + " (" + tz.id + ", " + offset + ")")
+        line(sb, "Module version", moduleVersion())
+        line(sb, "Heybox version", hostVersion(ctx))
         line(sb, "Android", androidVersion())
-        line(sb, "设备", Build.MANUFACTURER + " " + Build.MODEL +
+        line(sb, "Device", Build.MANUFACTURER + " " + Build.MODEL +
                 " (" + Build.BRAND + "/" + Build.DEVICE + "/" + Build.PRODUCT + ")")
-        line(sb, "硬件", Build.HARDWARE + " / " + Build.BOARD)
+        line(sb, "Hardware", Build.HARDWARE + " / " + Build.BOARD)
         line(sb, "ABI", Build.SUPPORTED_ABIS.joinToString(", "))
         line(sb, "ROM", Build.DISPLAY + " / " + Build.ID + " / " + Build.VERSION.INCREMENTAL)
-        line(sb, "系统指纹", Build.FINGERPRINT)
-        line(sb, "系统构建时间", if (Build.TIME > 0L) formatTime(Build.TIME) else UNKNOWN)
+        line(sb, "Fingerprint", Build.FINGERPRINT)
+        line(sb, "Build time", if (Build.TIME > 0L) formatTime(Build.TIME) else UNKNOWN)
 
         val process = processName()
-        val role = if (process.startsWith(MainModule.TARGET_PKG)) "宿主进程" else "模块进程"
-        line(sb, "进程", process + " (pid=" + Process.myPid() + ", uid=" + Process.myUid() + ", " + role + ")")
-        line(sb, "框架服务", frameworkText())
-        line(sb, "语言/时区", Locale.getDefault().toLanguageTag() + " / " + tz.id + " (" + offset + ")")
+        val role = if (process.startsWith(MainModule.TARGET_PKG)) "host process" else "module process"
+        line(sb, "Process", process + " (pid=" + Process.myPid() + ", uid=" + Process.myUid() + ", " + role + ")")
+        line(sb, "Framework", frameworkText())
+        line(sb, "Locale/time zone", Locale.getDefault().toLanguageTag() + " / " + tz.id + " (" + offset + ")")
         appendScreen(sb, ctx)
         appendRuntime(sb)
     }
@@ -71,19 +71,19 @@ object EnvironmentInfo {
             val dm = resources.displayMetrics
             val cfg = resources.configuration
             val orientation = when (cfg.orientation) {
-                Configuration.ORIENTATION_LANDSCAPE -> "横屏"
-                Configuration.ORIENTATION_PORTRAIT -> "竖屏"
-                else -> "未知方向"
+                Configuration.ORIENTATION_LANDSCAPE -> "landscape"
+                Configuration.ORIENTATION_PORTRAIT -> "portrait"
+                else -> "unknown orientation"
             }
             val night = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                     Configuration.UI_MODE_NIGHT_YES
             line(
-                sb, "屏幕",
+                sb, "Screen",
                 dm.widthPixels.toString() + "x" + dm.heightPixels +
                         " @" + dm.densityDpi + "dpi" +
                         ", fontScale=" + cfg.fontScale +
                         ", " + orientation +
-                        ", 夜间=" + if (night) "是" else "否"
+                        ", night=" + if (night) "yes" else "no"
             )
         } catch (ignored: Throwable) {
         }
@@ -96,8 +96,8 @@ object EnvironmentInfo {
             val processStart = Process.getStartUptimeMillis()
             val processElapsed = (uptime - processStart).coerceAtLeast(0L)
             line(
-                sb, "运行时长",
-                "系统=" + duration(elapsed) + ", 进程=" + duration(processElapsed)
+                sb, "Uptime",
+                "system=" + duration(elapsed) + ", process=" + duration(processElapsed)
             )
         } catch (ignored: Throwable) {
         }
@@ -139,17 +139,17 @@ object EnvironmentInfo {
         sb.append(", ").append(Build.VERSION.CODENAME).append(')')
         val patch = Build.VERSION.SECURITY_PATCH
         if (patch != null && patch.isNotEmpty()) {
-            sb.append(", 安全补丁=").append(patch)
+            sb.append(", security patch=").append(patch)
         }
         return sb.toString()
     }
 
     private fun frameworkText(): String {
-        val service = App.getService() ?: return "未连接"
+        val service = App.getService() ?: return "not connected"
         return try {
             "API " + service.apiVersion
         } catch (ignored: Throwable) {
-            "已连接"
+            "connected"
         }
     }
 
@@ -181,10 +181,10 @@ object EnvironmentInfo {
         val minutes = (totalSeconds % 3600L) / 60L
         val seconds = totalSeconds % 60L
         val sb = StringBuilder()
-        if (days > 0L) sb.append(days).append("天")
-        if (days > 0L || hours > 0L) sb.append(hours).append("小时")
-        if (days > 0L || hours > 0L || minutes > 0L) sb.append(minutes).append("分")
-        sb.append(seconds).append("秒")
+        if (days > 0L) sb.append(days).append('d')
+        if (days > 0L || hours > 0L) sb.append(hours).append('h')
+        if (days > 0L || hours > 0L || minutes > 0L) sb.append(minutes).append('m')
+        sb.append(seconds).append('s')
         return sb.toString()
     }
 

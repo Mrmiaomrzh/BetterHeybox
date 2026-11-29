@@ -51,7 +51,7 @@ class CommentSharePanelHook(private val module: MainModule) {
         sCommentTextClass = tryForName(COMMENT_TEXT_CLASS, cl)
         sSubCommentViewClass = tryForName(SUB_COMMENT_VIEW_CLASS, cl)
         sCommentObjClass = tryForName(COMMENT_OBJ_CLASS, cl)
-        sReplyIntentClass = tryForName(REPLY_INTENT_CLASS, cl)
+        sReplyIntentClass = resolveReplyIntentClass(cl)
         sFunction1Class = resolveFunction1Class(cl)
         if (sCommentTextClass == null || sCommentObjClass == null || sReplyIntentClass == null) {
             module.logd(
@@ -69,6 +69,43 @@ class CommentSharePanelHook(private val module: MainModule) {
         }
     }
 
+    private fun resolveReplyIntentClass(cl: ClassLoader): Class<*>? {
+        var first: Class<*>? = null
+        for (name in REPLY_INTENT_CLASS_CANDIDATES) {
+            val c = tryForName(name, cl) ?: continue
+            if (first == null) {
+                first = c
+            }
+            if (hasPublicCommentCtor(c)) {
+                if (first !== c) {
+                    module.logd(Log.INFO, MainModule.TAG, "评论回复事件类型已适配: " + c.name)
+                }
+                return c
+            }
+        }
+        if (first != null) {
+            module.logd(
+                Log.WARN, MainModule.TAG,
+                "评论回复事件类型未匹配到 (" + sCommentObjClass?.name + ", " + sCommentObjClass?.name
+                        + ") 构造器，回退 " + first.name
+            )
+        }
+        return first
+    }
+
+    private fun hasPublicCommentCtor(c: Class<*>): Boolean {
+        val obj = sCommentObjClass ?: return false
+        for (ctor in c.declaredConstructors) {
+            val params = ctor.parameterTypes
+            if (java.lang.reflect.Modifier.isPublic(ctor.modifiers)
+                && params.size == 2 && params[0] == obj && params[1] == obj
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun resolveFunction1Class(cl: ClassLoader): Class<*>? {
         for (name in FUNCTION1_CLASS_CANDIDATES) {
             val c = tryForName(name, cl) ?: continue
@@ -83,7 +120,37 @@ class CommentSharePanelHook(private val module: MainModule) {
             } catch (ignored: Throwable) {
             }
         }
+        try {
+            val adapter = Class.forName(ADAPTER_CLASS, false, cl)
+            for (ctor in adapter.declaredConstructors) {
+                for (param in ctor.parameterTypes) {
+                    if (isFunction1Shape(param)) {
+                        module.logd(
+                            Log.INFO, MainModule.TAG,
+                            "评论回复回调类型已按适配器参数解析: " + param.name
+                        )
+                        return param
+                    }
+                }
+            }
+        } catch (ignored: Throwable) {
+        }
         return null
+    }
+
+    private fun isFunction1Shape(c: Class<*>): Boolean {
+        if (!c.isInterface) {
+            return false
+        }
+        for (m in c.methods) {
+            if ("invoke" == m.name && m.parameterCount == 1
+                && m.parameterTypes[0] == Any::class.java
+                && m.returnType == Any::class.java
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -385,6 +452,18 @@ class CommentSharePanelHook(private val module: MainModule) {
                     }
                 }
                 if (lambdaIdx < 0) {
+                    for (i in params.indices) {
+                        if (!isFunction1Shape(params[i])) {
+                            continue
+                        }
+                        lambdaIdx = i
+                        if (sFunction1Class == null) {
+                            sFunction1Class = params[i]
+                        }
+                        break
+                    }
+                }
+                if (lambdaIdx < 0) {
                     continue
                 }
                 val idx = lambdaIdx
@@ -609,9 +688,9 @@ class CommentSharePanelHook(private val module: MainModule) {
         private const val SUB_COMMENT_VIEW_CLASS =
             "com.max.xiaoheihe.view.SubCommentView"
         private const val COMMENT_OBJ_CLASS = "com.max.basebbs.bean.BBSCommentObj"
-        private const val REPLY_INTENT_CLASS = "hd.b\$c"
+        private val REPLY_INTENT_CLASS_CANDIDATES = arrayOf("md.b\$c", "hd.b\$c")
 
-        private val FUNCTION1_CLASS_CANDIDATES = arrayOf("vn.l", "xn.l", "wn.l")
+        private val FUNCTION1_CLASS_CANDIDATES = arrayOf("io.l", "vn.l", "xn.l", "wn.l")
 
         private var sCommentTextClass: Class<*>? = null
         private var sSubCommentViewClass: Class<*>? = null

@@ -158,6 +158,12 @@ object LogRecorder {
     }
 
     @JvmStatic
+    fun sizeInfoEnglish(): String {
+        flush()
+        return STORAGE.sizeInfoEnglish()
+    }
+
+    @JvmStatic
     fun clear(): String? {
         flush()
         return STORAGE.clear()

@@ -2691,7 +2691,7 @@ class SettingsEntryHook(private val module: MainModule) {
     private fun startEmbeddedDiagnosticsExport(activity: Activity) {
         try {
             sPendingPick = PickCallback { uri -> writeEmbeddedDiagnosticsExport(activity, uri) }
-            val fileName = "BetterHeybox诊断_" + SimpleDateFormat("yyMMdd_HHmmss", Locale.US)
+            val fileName = "BetterHeyboxDiagnostics_" + SimpleDateFormat("yyMMdd_HHmmss", Locale.US)
                 .format(Date()) + ".zip"
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
             intent.addCategory(Intent.CATEGORY_OPENABLE)
@@ -2952,8 +2952,8 @@ class SettingsEntryHook(private val module: MainModule) {
     private fun showEmbeddedRuntimeStatus(activity: Activity) {
         try {
             val sb = StringBuilder()
-            sb.append("构建类型: ").append(if (BuildFlags.DEBUG) "debug" else "release").append('\n')
-            sb.append('\n').append("—— 本进程（小黑盒）运行检查点 ——\n")
+            sb.append("Build type: ").append(if (BuildFlags.DEBUG) "debug" else "release").append('\n')
+            sb.append('\n').append("----- Host process checkpoints (this process) -----\n")
                 .append(Checkpoint.dump(150))
             AlertDialog.Builder(activity)
                 .setTitle("运行状态")
@@ -4915,7 +4915,7 @@ class SettingsEntryHook(private val module: MainModule) {
             return count
         }
 
-        private val SETUP_METHOD_CANDIDATES = arrayOf("N1", "L1", "G1", "S1")
+        private val SETUP_METHOD_CANDIDATES = arrayOf("N1", "L1", "G1", "S1", "X1")
 
         private fun isViewBindingShape(type: Class<*>): Boolean {
             if (type.isInterface || type.isPrimitive) {
