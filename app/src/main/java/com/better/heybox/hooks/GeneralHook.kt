@@ -101,7 +101,7 @@ class GeneralHook(private val module: MainModule) {
             var updateEntry: Method? = null
             for (method in manager.declaredMethods) {
                 if (method.name == "P" && method.parameterCount == 1 &&
-                    method.parameterTypes[0] == java.lang.Boolean::class.java
+                    method.parameterTypes[0] == Boolean::class.javaObjectType
                 ) {
                     updateEntry = method
                     break

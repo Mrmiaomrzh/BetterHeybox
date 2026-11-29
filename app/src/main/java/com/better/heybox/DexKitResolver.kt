@@ -463,7 +463,7 @@ object DexKitResolver {
         var titleCandidate: Method? = null
         var titleView: TextView? = null
         for (e in rendered.entries) {
-            if (titleView == null || screenY(e.value) < screenY(titleView!!)) {
+            if (titleView == null || screenY(e.value) < screenY(titleView)) {
                 titleView = e.value
                 titleCandidate = textByMethod[e.key]
             }

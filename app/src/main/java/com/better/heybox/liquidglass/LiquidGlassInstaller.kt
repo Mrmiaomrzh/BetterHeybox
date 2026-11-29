@@ -1,4 +1,4 @@
-@file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER", "DEPRECATION")
+@file:Suppress("INVISIBLE_MEMBER", "DEPRECATION")
 
 package com.better.heybox.liquidglass
 
@@ -38,7 +38,6 @@ import com.better.heybox.App
 import com.better.heybox.GlassProvider
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.hooks.BottomTabHook
-import com.example.liquidglass.BackdropLuminanceMeter
 import com.example.liquidglass.GlassMaterial
 import com.example.liquidglass.LiquidGlassTabBar
 import com.example.liquidglass.LiquidGlassView
@@ -822,8 +821,8 @@ object LiquidGlassInstaller {
     }
 
     private fun startBackdropMeter(tabBar: LiquidGlassTabBar) {
-        val meterHolder = AtomicReference<BackdropLuminanceMeter>()
-        val meter = BackdropLuminanceMeter(tabBar,
+        val meterHolder = AtomicReference<BackdropMeterBridge>()
+        val meter = BackdropMeterBridge(tabBar,
             meter@{ luma ->
                 try {
                     if (!GlassConfig.adaptiveChrome) {
@@ -843,7 +842,7 @@ object LiquidGlassInstaller {
                     }
                     sChromeForced = false
                     val m0 = meterHolder.get()
-                    val overLight = m0 != null && m0.isOverLight
+                    val overLight = m0 != null && m0.isOverLight()
                     if (overLight != sChromeLight) {
                         sChromeLight = overLight
                         val flip = overLight
@@ -913,11 +912,6 @@ object LiquidGlassInstaller {
             if (tokens.isEmpty()) {
                 return
             }
-
-            LiquidGlassLog.log(Log.DEBUG,
-                "search-tab: index=" + sSearchTabIndex
-                        + ", buttons=" + sVisibleButtons.size
-                        + ", tokens=" + tokens.size)
 
             val sig = StringBuilder()
             for (i in tokens.indices) {
@@ -1142,9 +1136,7 @@ object LiquidGlassInstaller {
     private fun moduleSearchDrawable(context: Context): Drawable? {
         try {
             val d = SearchGlyphDrawable.create(context)
-            if (d != null) {
-                return d
-            }
+            return d
         } catch (t: Throwable) {
             LiquidGlassLog.logErr("search-tab: SearchGlyphDrawable failed", t)
         }
@@ -1341,7 +1333,7 @@ object LiquidGlassInstaller {
         val queue = java.util.ArrayDeque<ViewGroup>()
         queue.add(bar)
         while (!queue.isEmpty()) {
-            val group = queue.poll()
+            val group = queue.poll() ?: break
             if (group !== bar && group.getChildCount() == tabCount) {
                 return group
             }
@@ -1373,8 +1365,8 @@ object LiquidGlassInstaller {
 
     private fun findSearchIcon(context: Context): View? {
         return try {
-            val titleBar = sSearchTitleBarRef?.get()
-            val icon = sSearchIconRef?.get()
+            val titleBar = sSearchTitleBarRef.get()
+            val icon = sSearchIconRef.get()
             if (icon != null && titleBar != null && isValidSearchIcon(icon, titleBar)) {
                 return icon
             }
@@ -1539,8 +1531,8 @@ object LiquidGlassInstaller {
         if (titleBar == null) {
             return
         }
-        val cachedBar = sSearchTitleBarRef?.get()
-        val cachedIcon = sSearchIconRef?.get()
+        val cachedBar = sSearchTitleBarRef.get()
+        val cachedIcon = sSearchIconRef.get()
         if (cachedBar === titleBar
             || (cachedIcon != null && titleBarOf(cachedIcon) === titleBar)
         ) {
@@ -2880,9 +2872,7 @@ object LiquidGlassInstaller {
             var best = 0
             for (i in 0 until row.getChildCount()) {
                 val tab = row.getChildAt(i)
-                if (tab !is ViewGroup
-                    || tab is Space
-                ) {
+                if (tab !is ViewGroup) {
                     continue
                 }
                 val w = tabContentPx(tab, den)

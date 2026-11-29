@@ -125,7 +125,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
                 try {
                     val visible = fragment.javaClass.getMethod("isVisible").invoke(fragment) as? Boolean ?: false
                     if (!visible) continue
-                    val child = fragment.javaClass.getMethod("getChildFragmentManager").invoke(fragment)
+                    val child = fragment.javaClass.getMethod("getChildFragmentManager").invoke(fragment) ?: continue
                     val nested = visit(child, depth + 1)
                     if (nested.isNotEmpty()) return nested
                     var type: Class<*>? = fragment.javaClass
@@ -144,7 +144,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
             return emptyList()
         }
         return try {
-            val manager = host.javaClass.getMethod("getSupportFragmentManager").invoke(host)
+            val manager = host.javaClass.getMethod("getSupportFragmentManager").invoke(host) ?: return emptyList()
             visit(manager, 0)
         } catch (_: Throwable) { emptyList() }
     }

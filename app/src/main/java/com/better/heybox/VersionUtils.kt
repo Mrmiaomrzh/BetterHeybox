@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox
 
 import android.content.Context

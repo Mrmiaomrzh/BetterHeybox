@@ -237,7 +237,7 @@ object WatchFetcher {
         if (keyword == null || keyword.trim().isEmpty()) {
             return out
         }
-        val q = URLEncoder.encode(keyword.trim())
+        val q = URLEncoder.encode(keyword.trim(), "UTF-8")
         for (path in TOPIC_SEARCH_PATHS) {
             val body = HttpBridge.get(
                 BASE + path + "?q=" + q + "&keyword=" + q + "&offset=0&limit=" + limit,
@@ -333,7 +333,7 @@ object WatchFetcher {
         if (keyword == null || keyword.trim().isEmpty()) {
             return out
         }
-        val q = URLEncoder.encode(keyword.trim())
+        val q = URLEncoder.encode(keyword.trim(), "UTF-8")
         for (path in SEARCH_PATHS) {
             val body = HttpBridge.get(
                 BASE + path + "?q=" + q + "&query=" + q + "&offset=0&limit=" + limit +
@@ -371,7 +371,7 @@ object WatchFetcher {
             }
         }
         if (seed != null && seed.trim().isNotEmpty() && out.size < limit) {
-            val q = URLEncoder.encode(seed.trim())
+            val q = URLEncoder.encode(seed.trim(), "UTF-8")
             for (path in SUGGEST_PATHS) {
                 val body = HttpBridge.get(BASE + path + "?q=" + q + "&query=" + q, BASE_HEADERS)
                 if (body != null && body.length > 10) {
@@ -672,7 +672,7 @@ object WatchFetcher {
         val m = DIGITS.matcher(s)
         if (m.find()) {
             try {
-                return m.group(1).toLong()
+                return m.group(1)?.toLong() ?: 0L
             } catch (ignored: Throwable) {
             }
         }
@@ -690,8 +690,8 @@ object WatchFetcher {
 
     private fun str(o: JSONObject, vararg keys: String): String? {
         for (k in keys) {
-            val v = o.optString(k, null)
-            if (v != null && v.isNotEmpty() && v != "null") {
+            val v = o.optString(k, "")
+            if (v.isNotEmpty() && v != "null") {
                 return v
             }
         }

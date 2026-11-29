@@ -44,6 +44,15 @@ object HttpBridge {
     @Volatile private var sTemplateUserId: String? = null
     @Volatile private var sClientVersion: String? = null
 
+    @Volatile private var sImei: String? = null
+    @Volatile private var sDeviceInfo: String? = null
+    @Volatile private var sOsVersion: String? = null
+    @Volatile private var sScreenDw: String? = null
+    @Volatile private var sChannel: String? = null
+    @Volatile private var sSessionCookie: String? = null
+    @Volatile private var sHeadersMethod: Method? = null
+    @Volatile private var sHeadersGetMethod: Method? = null
+
     private val sRecentTopics = LinkedHashSet<String>()
     private const val RECENT_TOPIC_LIMIT = 20
 
@@ -185,6 +194,33 @@ object HttpBridge {
 
     @JvmStatic
     fun clientVersion(): String? = sClientVersion
+
+    @JvmStatic
+    fun imei(): String? = sImei
+
+    @JvmStatic
+    fun deviceInfo(): String? = sDeviceInfo
+
+    @JvmStatic
+    fun osVersion(): String? = sOsVersion
+
+    @JvmStatic
+    fun screenDw(): String? = sScreenDw
+
+    @JvmStatic
+    fun channel(): String? = sChannel
+
+
+    @JvmStatic
+    fun sessionCookie(): String? = sSessionCookie
+
+    @JvmStatic
+    fun identitySummary(): String =
+        "heybox_id=" + (sHeyboxId ?: "无") +
+                "，imei=" + (if (sImei != null) "已捕获" else "无") +
+                "，device_info=" + (if (sDeviceInfo != null) "已捕获" else "无") +
+                "，os_version=" + (sOsVersion ?: "无") +
+                "，cookie=" + (if (sSessionCookie != null) "已捕获" else "无")
 
     @JvmStatic
     fun describe(): String = sDescribe
@@ -687,7 +723,12 @@ object HttpBridge {
 
 
     private fun captureAccountIfNeeded(request: Any?) {
-        if (request == null || (sHeyboxId != null && sClientVersion != null)) {
+        if (request == null) {
+            return
+        }
+        if (sHeyboxId != null && sClientVersion != null && sImei != null
+            && sSessionCookie != null && sDeviceInfo != null
+        ) {
             return
         }
         captureAccountFromTemplate(request)
@@ -695,7 +736,10 @@ object HttpBridge {
 
     private fun captureAccountFromTemplate(request: Any) {
         try {
-            if (sHeyboxId != null && sClientVersion != null) {
+            captureCookie(request)
+            if (sHeyboxId != null && sClientVersion != null && sImei != null
+                && sDeviceInfo != null && sOsVersion != null && sScreenDw != null
+            ) {
                 return
             }
             val raw = request.toString()
@@ -727,7 +771,64 @@ object HttpBridge {
                     sClientVersion = v
                 }
             }
+            if (sImei == null) {
+                val v = firstParam(raw, from, to, "imei=")
+                if (!v.isNullOrEmpty() && v.length >= 8) {
+                    sImei = urldecode(v)
+                }
+            }
+            if (sDeviceInfo == null) {
+                val v = firstParam(raw, from, to, "device_info=")
+                if (!v.isNullOrEmpty()) {
+                    sDeviceInfo = urldecode(v)
+                }
+            }
+            if (sOsVersion == null) {
+                val v = firstParam(raw, from, to, "os_version=")
+                if (!v.isNullOrEmpty()) {
+                    sOsVersion = urldecode(v)
+                }
+            }
+            if (sScreenDw == null) {
+                val v = firstDigitsParam(raw, from, to, "dw=")
+                if (!v.isNullOrEmpty()) {
+                    sScreenDw = v
+                }
+            }
+            if (sChannel == null) {
+                val v = firstParam(raw, from, to, "channel=")
+                if (!v.isNullOrEmpty() && v.length <= 32) {
+                    sChannel = urldecode(v)
+                }
+            }
         } catch (ignored: Throwable) {
+        }
+    }
+
+
+    private fun captureCookie(request: Any) {
+        if (sSessionCookie != null) {
+            return
+        }
+        try {
+            val hm = sHeadersMethod ?: request.javaClass.getMethod("headers").also { sHeadersMethod = it }
+            val headers = hm.invoke(request) ?: return
+            val gm = sHeadersGetMethod
+                ?: headers.javaClass.getMethod("get", String::class.java).also { sHeadersGetMethod = it }
+            val cookie = gm.invoke(headers, "Cookie") as? String ?: return
+            if (cookie.contains("pkey=")) {
+                sSessionCookie = cookie
+                log(Log.INFO, "宿主会话 Cookie 已捕获（" + cookie.split(';').count { it.contains('=') } + " 项）")
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun urldecode(value: String): String {
+        return try {
+            java.net.URLDecoder.decode(value, "UTF-8")
+        } catch (ignored: Throwable) {
+            value
         }
     }
 

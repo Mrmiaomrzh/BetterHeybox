@@ -48,14 +48,24 @@ class CommentImageSaveHook(private val module: MainModule) {
                 try {
                     val model = chain.arg(1)
                     val actions = chain.arg(2)
-                    if (module.isEnabled(App.KEY_COMMENT_BATCH_IMAGES, false) &&
-                        model != null && forwardType.isInstance(model) && actions is MutableList<*>) {
+                    val gate = module.isEnabled(App.KEY_COMMENT_BATCH_IMAGES, false)
+                    if (gate && model != null && forwardType.isInstance(model) && actions is MutableList<*>) {
                         val urls = snapshotFor(model) ?: current.get()
                         if (!urls.isNullOrEmpty()) {
                             @Suppress("UNCHECKED_CAST")
                             appendAction(actions as MutableList<Any?>, chain.arg(0) as? Context, cl)
                             remember(model, urls)
                         }
+                    } else if (gate && model != null && forwardType.isInstance(model)) {
+                        module.logd(
+                            Log.INFO, MainModule.TAG,
+                            "评论图片批量保存：开关开启但未取到图片地址，跳过注入"
+                        )
+                    } else if (!gate && model != null && forwardType.isInstance(model)) {
+                        module.logd(
+                            Log.INFO, MainModule.TAG,
+                            "评论图片批量保存：开关关闭（comment_batch_images=false），跳过注入"
+                        )
                     }
                 } catch (t: Throwable) {
                     log("评论图片保存入口构建失败", t)

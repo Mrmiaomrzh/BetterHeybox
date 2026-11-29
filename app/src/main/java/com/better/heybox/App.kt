@@ -77,7 +77,6 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_SHARE_CHANNEL = "daily_task_channel_type"
     const val KEY_DAILY_TASK_BACK_HOME = "daily_task_back_home"
 
-    const val KEY_DAILY_TASK_SILENT = "daily_task_silent_api"
 
     const val KEY_MY_TASK_ENABLED = "my_task_enabled"
 

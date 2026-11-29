@@ -53,6 +53,7 @@ object CrashGuard {
                     " pid=" + Process.myPid() +
                     " thread=" + (thread?.name ?: "unknown")
             LogRecorder.recordBlocking(Log.ERROR, TAG, head, throwable)
+            LogRecorder.recordBlocking(Log.ERROR, TAG, EnvironmentInfo.oneLine(App.getAppContext()))
             LogRecorder.recordBlocking(
                 Log.ERROR, TAG,
                 "Module stats: " + ModuleStats.crashSnapshot()

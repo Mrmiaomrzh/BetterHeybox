@@ -19,8 +19,6 @@ import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
 import com.better.heybox.ModuleStats
 import com.better.heybox.ViewUtils
-import com.better.heybox.task.DailyShareApiRunner
-import com.better.heybox.watch.HttpBridge
 import java.lang.reflect.Method
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,13 +62,6 @@ class DailyTaskHook(private val module: MainModule) {
 
     fun install(cl: ClassLoader) {
         this.targetCl = cl
-        if (module.isEnabled(App.KEY_DAILY_TASK_SILENT, false)) {
-            if (HttpBridge.installCapture(module, cl)) {
-                module.logd(Log.INFO, MainModule.TAG, "✔ 静默分享：HttpBridge 捕获已随每日任务安装")
-            } else {
-                module.logd(Log.WARN, MainModule.TAG, "✘ 静默分享：HttpBridge 捕获安装失败")
-            }
-        }
         hookShareUtils(cl)
         hookSharePanel(cl)
         hookTencentShareToQQ(cl)
@@ -752,20 +743,6 @@ class DailyTaskHook(private val module: MainModule) {
         if (isTodayDone()) {
             return
         }
-        if (module.isEnabled(App.KEY_DAILY_TASK_SILENT, false)) {
-            if (!HttpBridge.installCapture(module, targetCl)) {
-                module.logd(Log.WARN, MainModule.TAG, "✘ 静默分享：无法安装宿主网络捕获，请检查宿主版本")
-                Toast.makeText(activity.applicationContext, "静默分享不可用：无法安装网络捕获，请查看模块日志", Toast.LENGTH_LONG).show()
-                return
-            }
-            val started = DailyShareApiRunner.maybeStart(module, activity.applicationContext)
-            module.logd(
-                if (started) Log.INFO else Log.WARN, MainModule.TAG,
-                if (started) "每日任务：静默 API 模式已启动（后台直报，无页面跳转）"
-                else "每日任务：静默 API 模式未能启动（可能已有任务在执行）"
-            )
-            return
-        }
         if (!hasAnyLink()) {
             ModuleStats.dailyTaskNoLink.incrementAndGet()
             val now = SystemClock.uptimeMillis()
@@ -1283,7 +1260,7 @@ class DailyTaskHook(private val module: MainModule) {
                 for (ctor in c.declaredConstructors) {
                     val ps = ctor.parameterTypes
                     if (ps.size == 3 && ps[0] == Context::class.java &&
-                        (ps[1] == java.lang.Integer.TYPE || ps[1] == Integer::class.javaObjectType) &&
+                        (ps[1] == Int::class.javaPrimitiveType || ps[1] == Int::class.javaObjectType) &&
                         ps[2] == View::class.java
                     ) {
                         return true

@@ -14,8 +14,8 @@ object GlassProvider {
     fun isHbmodInstalled(context: Context): Boolean {
         return try {
             val pm: PackageManager = context.packageManager
-            val info: PackageInfo = pm.getPackageInfo(HBMOD_PACKAGE, 0)
-            info != null
+            pm.getPackageInfo(HBMOD_PACKAGE, 0)
+            true
         } catch (t: Throwable) {
             false
         }

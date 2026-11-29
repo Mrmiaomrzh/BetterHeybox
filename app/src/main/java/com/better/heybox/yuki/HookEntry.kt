@@ -1,6 +1,8 @@
 package com.better.heybox.yuki
 
+import com.better.heybox.App
 import com.better.heybox.BuildFlags
+import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
 import com.better.heybox.ModuleResourceCleanup
 import com.highcapable.yukihookapi.annotation.xposed.YukiHookLibXposedEntry
@@ -20,7 +22,9 @@ object HookEntry : YukiHookXposedModule {
 
     override fun onInit() {
         configure {
-            debug = BuildFlags.DEBUG
+            debug = BuildFlags.DEBUG && runCatching {
+                HeyboxPrefs.getBoolean(App.KEY_VERBOSE_LOG, false)
+            }.getOrDefault(false)
         }
         registerModuleLifecycle {
             onDispose { ModuleResourceCleanup.releaseAll() }

@@ -495,7 +495,7 @@ class MessageRedDotHook(private val module: MainModule) {
             try {
                 val context = root.context
                 val resources: Resources? = context?.resources
-                if (resources != null && context != null) {
+                if (resources != null) {
                     id = resources.getIdentifier(name, "id", context.packageName)
                     if (id == 0) {
                         id = resources.getIdentifier(name, "id", MainModule.TARGET_PKG)

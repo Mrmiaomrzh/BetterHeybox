@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox.hooks
 
 import android.app.Activity
@@ -217,6 +218,34 @@ class CommentCopyHook(private val module: MainModule) {
                 .getDeclaredMethod("setPrimaryClip", ClipData::class.java)
             module.hook(method).intercept { chain ->
                 val clip = chain.arg(0)
+                try {
+
+                    if (OWN_CLIP_LABEL != clipLabel(clip)
+                        && module.isEnabled(App.KEY_PURIFY_SHARE_LINK, true)
+                    ) {
+                        val raw = clipText(clip)
+                        if (raw != null && raw.isNotEmpty()) {
+                            val text = raw.toString()
+                            if (text.startsWith("http")) {
+                                module.logd(Log.DEBUG, MainModule.TAG, "[分享链接净化] 剪贴板原文: " + text)
+                            }
+                            val purified = ShareLinkPurifyHook.purifyUrl(text)
+                            if (purified != null && purified != text) {
+                                val cm = chain.instanceOrNull as? ClipboardManager
+                                if (cm != null) {
+                                    cm.setPrimaryClip(ClipData.newPlainText(OWN_CLIP_LABEL, purified))
+                                    module.logd(
+                                        Log.INFO, MainModule.TAG,
+                                        "[分享链接净化] 剪贴板改写: " + purified
+                                    )
+                                    return@intercept null
+                                }
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    module.logd(Log.WARN, MainModule.TAG, "剪贴板净化异常（放行）: " + t)
+                }
                 try {
                     if (canIntercept() && OWN_CLIP_LABEL != clipLabel(clip)
                         && !inRecentSheetWindow()

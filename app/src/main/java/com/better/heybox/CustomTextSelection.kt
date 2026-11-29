@@ -164,7 +164,7 @@ object CustomTextSelection {
             val it = CONTROLLERS.entries.iterator()
             while (it.hasNext()) {
                 val ref = it.next().value
-                val controller = ref?.get()
+                val controller = ref.get()
                 if (controller == null) {
                     it.remove()
                     continue
@@ -188,7 +188,7 @@ object CustomTextSelection {
             val it = CONTROLLERS.values.iterator()
             while (it.hasNext()) {
                 val ref = it.next()
-                if (ref == null || ref.get() == null) {
+                if (ref.get() == null) {
                     it.remove()
                     swept++
                     continue

@@ -11,6 +11,7 @@ import android.view.WindowManager
 import java.util.Collections
 import java.util.WeakHashMap
 
+@Suppress("DEPRECATION")
 internal object WindowImmersiveController {
 
     private val STATES: MutableMap<Activity, State> =
@@ -23,9 +24,7 @@ internal object WindowImmersiveController {
         val activities: ArrayList<Activity> =
             synchronized(ACTIVITIES) { ArrayList(ACTIVITIES.keys) }
         for (activity in activities) {
-            if (activity != null && !activity.isFinishing()
-                && !activity.isDestroyed()
-            ) {
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
                 apply(activity)
             }
         }
@@ -33,9 +32,6 @@ internal object WindowImmersiveController {
 
     @JvmStatic
     fun apply(activity: Activity) {
-        if (activity == null) {
-            return
-        }
         ACTIVITIES[activity] = true
         try {
             val window = activity.getWindow()
@@ -50,18 +46,12 @@ internal object WindowImmersiveController {
             val fresh = existing == null
             val state = existing ?: State(window).also { STATES[activity] = it }
             val decor = window.getDecorView()
-            if (decor != null) {
-                decor.setSystemUiVisibility(
-                    state.systemUiVisibility or
-                            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                )
-            }
-            val content = if (decor == null) {
-                null
-            } else {
-                decor.findViewById<View>(android.R.id.content)
-            }
+            decor.setSystemUiVisibility(
+                state.systemUiVisibility or
+                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            )
+            val content = decor.findViewById<View>(android.R.id.content)
             if (content != null) {
                 content.setOnApplyWindowInsetsListener(DROP_NAV_INSET)
                 if (fresh) {
@@ -92,13 +82,11 @@ internal object WindowImmersiveController {
         val state = STATES.remove(activity) ?: return
         try {
             val decor = window.getDecorView()
-            if (decor != null) {
-                decor.setSystemUiVisibility(state.systemUiVisibility)
-                val content = decor.findViewById<View>(android.R.id.content)
-                if (content != null) {
-                    content.setOnApplyWindowInsetsListener(null)
-                    content.requestApplyInsets()
-                }
+            decor.setSystemUiVisibility(state.systemUiVisibility)
+            val content = decor.findViewById<View>(android.R.id.content)
+            if (content != null) {
+                content.setOnApplyWindowInsetsListener(null)
+                content.requestApplyInsets()
             }
             if (state.drawsSystemBarBackgrounds) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
@@ -175,7 +163,7 @@ internal object WindowImmersiveController {
 
     private class State(window: Window) {
         val systemUiVisibility: Int =
-            window.getDecorView()?.getSystemUiVisibility() ?: 0
+            window.getDecorView().getSystemUiVisibility()
         val navigationBarColor: Int = window.getNavigationBarColor()
         val navigationBarDividerColor: Int =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

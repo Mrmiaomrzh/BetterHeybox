@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox
 
 import android.content.Context
@@ -941,7 +942,7 @@ class HeyboxTargets private constructor() {
         internal fun isLinksGetter(method: Method): Boolean {
             return !method.isBridge
                 && method.parameterCount == 0
-                && java.util.List::class.java.isAssignableFrom(method.returnType)
+                && List::class.java.isAssignableFrom(method.returnType)
         }
 
         internal fun isContextBoolean(method: Method): Boolean {
@@ -953,7 +954,7 @@ class HeyboxTargets private constructor() {
         internal fun isContextList(method: Method): Boolean {
             return method.parameterCount == 1
                 && method.parameterTypes[0] === Context::class.java
-                && java.util.List::class.java.isAssignableFrom(method.returnType)
+                && List::class.java.isAssignableFrom(method.returnType)
         }
 
         internal fun isUsageUpload(method: Method): Boolean {

@@ -12,15 +12,15 @@
 > - 本项目仅供**学习与研究**小黑盒 APP 的部分技术原理，请勿用于任何非法用途  
 > - 本模块会修改宿主应用的运行时行为，可能存在账号封禁、数据异常等风险，**请自行评估并承担后果**  
 > - 由于项目特殊性，**禁止**将本模块用于商业用途，也不为其在商业场景下的可用性、合规性提供担保或支持  
-> - 建议删除本应用及相关文件，并**禁止**在 **小黑盒 / HeyBox** 平台内发布、讨论或传播本模块  
+> - **禁止**在 **小黑盒 / HeyBox** 平台内发布、讨论或传播本模块  
 >
 > 本项目授权条款以 [`LICENSE`](LICENSE)为准，
 
 > [!Note]
->本应用兼容 [小黑盒 1.3.393](https://github.com/Mrmiaomrzh/BetterHeybox/releases/download/v0.2.0/heybox_1.3.393.apk) 及以上版本，其他版本出现的问题不会进行处理
+> 当前支持小黑盒 1.3.396、1.3.397、1.3.398、1.3.399、1.3.400.3.401、1.3.402、1.3.403、[1.3.404](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.404-1159/Release-1.3.404.1159.-20261128.apk) 版本，其他版本出现的问题不会进行处理
 
 > [!WARNING]
-> 使用免Root框架`「NPatch」`时，需要把`破解签名校验`改成`Extreme`，不然会有缺少参数闪退的问题
+> 使用免Root框架`「NPatch」`时，需要选择`破解签名校验`为`Extreme`，不然会有缺少参数闪退的问题
 
 > [!Note]
 > [Telegram 发布频道](https://t.me/Betterheybox)，欢迎加入交流
@@ -38,9 +38,9 @@
 | --- | --- |
 | 广告与内容过滤 | 广告过滤、发帖过滤、评论过滤、搜索 / 游戏库页面精简、分享净化 |
 | 界面与外观 | 液态玻璃底栏、底部导航栏隐藏、消息红点、实验性功能 |
-| 浏览与下载 | 解除复制、网页、视频下载 |
+| 浏览与下载 | 解除复制、评论交互、图片与截图、网页、视频下载 |
 | 动态推送 | 关注对象 / 话题 / 关键词、抓取范围、提醒方式、第三方推送、测试与调试 |
-| 每日任务 | 自动完成三个分享任务 |
+| 每日任务 | 自动完成分享任务、限时任务 |
 | 通用与备份 | 通知权限、屏蔽更新、日志、配置备份、关于 |
 
 ### 广告过滤
@@ -99,7 +99,8 @@
 | 液态玻璃底栏 | 实时折射 / 色散玻璃底栏，水滴选中动画、沉浸式小白条、颜色随背景自适应；长按首页标题栏右上角图标或设置页「通用设置」行打开调节面板（底色 / 不透明度 / 高度 / 距底偏移 / 宽度 / Tab 宽度 / 形态）；Android 12 及以下回退毛玻璃 |
 | 液态玻璃提供方 | 与独立的「小黑盒液态玻璃」模块共存时可选由谁提供，避免两条玻璃叠加 |
 | 底部导航栏隐藏 | 隐藏底栏 tab 项（需重启小黑盒）；剩余 tab 自动等分，选中项被隐藏时自动切换 |
-| 屏蔽双列信息流 | 实验性，仅 1.3.395；首页推荐 / 话题 / 百科恢复单列 |
+| 屏蔽双列信息流 | 实验性；在符合版本条件的宿主中尝试恢复单列 |
+| 禁止底栏热更新 | 默认关闭，重启后生效 |
 
 ### 消息红点隐藏
 
@@ -119,7 +120,12 @@
 |------|------|
 | 解除复制 | 恢复安卓系统标准文本选择，选择手柄可跨行拖动 |
 | 评论区自由复制 | #32，默认开启；长按评论的菜单不变，点「复制」后多出 `复制全部内容` / `自由复制` / `复制 @昵称`|
-| 图片系统分享 | 图片长按追加「系统分享」，优先存系统相册并修正真实格式 / MIME |
+| 图片系统分享 | 图片长按追加「系统分享」；默认不保存到相册，可在设置中关闭「图片分享不落相册」 |
+| 图片批量保存 | 可分别开启图片查看器、帖子分享面板和评论分享面板中的批量保存原图，默认关闭 |
+| 帖子保存原图按钮 | 在帖子页面显示保存原图按钮，可批量保存帖子正文原图，默认关闭 |
+| 评论长按面板 | 可调整已发现按钮的显示和顺序；先长按一条评论打开面板，再进入设置 |
+| 回复改长按面板 | 默认开启；长按评论后从面板选择「回复」，如需恢复单击回复可关闭此项 |
+| 图片缓存目录 | 支持设置绝对路径，留空恢复默认；修改后重启小黑盒 |
 | 净化分享链接 | 复制 / 分享时去掉 h_camp、h_session_id 等追踪参数，保留 link_id 等功能参数 |
 
 ### 网页浏览
@@ -149,7 +155,7 @@
 | 功能 | 说明 |
 |------|------|
 | 自动完成三种分享任务 | 分享任意帖子 / 游戏详情 / 游戏评价，各配一个链接；未配置的自动跳过，状态按日期跨天重置 |
-| 分享渠道 | QQ / QQ空间、微信 / 朋友圈、微博；在分享面板点对应按钮并伪造成功回调，不会真的发出内容 |
+| 分享渠道 | QQ / QQ空间、微信 / 朋友圈、微博；常规模式在分享面板触发对应按钮并模拟成功回调 |
 | 完成后返回首页 | 默认开启，顺带清理途中打开的帖子页 |
 | 清除今日打卡 | 清除今日已完成状态并立即重试 |
 
@@ -183,7 +189,8 @@
 
 | 功能 | 说明 |
 |------|------|
-| 版本前置检测 | 仅支持 1.3.393 / 1.3.394 / 1.3.395，不匹配时提示 |
+| 版本前置检测 | 支持版本为 1.3.396–1.3.404，不匹配时提示 |
+| 扫一扫快捷方式 | 默认关闭；开启后可长按小黑盒桌面图标，快速打开扫一扫 |
 | 首启免责声明 | 首次打开小黑盒需「同意并继续」 |
 | 关于 | 查看模块版本号、打开 GitHub 仓库 |
 | 伪装通知权限 | 让小黑盒认为通知权限已开启，获得签到加成 |
@@ -194,80 +201,45 @@
 
 | 项 | 值 |
 |----|----|
-| 语言 | Java 17 |
+| 语言 | Kotlin（JVM Java 17） |
+| Hook 框架 | YukiHook 1.5.1（core / compiler / runtime-libxposed） |
+| 反射工具 | KavaRef 1.1.1 |
 | Hook API | `io.github.libxposed:api:102.0.0` |
 | Service | `io.github.libxposed:service:102.0.0` |
 | 字节码分析 | `org.luckypray:dexkit:2.2.0` |
 | 液态玻璃渲染 | `com.github.QWEA0:liquidglass:90f4ea28e3`（JitPack） |
 | compileSdk / targetSdk | 37 |
 | minSdk | 26 |
-| AGP / Gradle | 9.2.1 / 9.7.1 |
+| AGP / Gradle | 9.5.1 / 9.9.2 |
 | JDK | 17+ |
 
 ## 工程结构
 
 ```
 app/src/main/
-├── AndroidManifest.xml          # 模块名/描述 = android:label / android:description
+├── AndroidManifest.xml                 # 模块名称、描述与接收器
 ├── java/com/better/heybox/
-│   ├── MainModule.java          # 模块入口：生命周期 + Hook 安装编排 + 共享工具
-│   ├── App.java                 # Application：连接框架服务、RemotePreferences 存取
-│   ├── ViewUtils.java           # 宿主视图/反射解析：findActivity / findOuter / findMethod
-│   ├── ThemeUtils.java          # 共享主题工具：Monet 动态取色 / surface 色板 / 设计 token
-│   ├── HeyboxPrefs.java         # 小黑盒进程本地配置存储（配置文件放小黑盒目录）
-│   ├── Logs.java                # 统一日志出口（Release 只留 error）
-│   ├── LogRecorder.java         # 文件日志记录器（日志开关）
-│   ├── LogExport.java           # 日志导出
-│   ├── Checkpoint.java          # Debug 运行检查点
-│   ├── ConfigBackup.java        # 配置导入/导出（JSON）
-│   ├── DexKitResolver.java      # DexKit 自动分析：小黑盒更新后自动定位原生弹窗
-│   ├── GlassProvider.java       # 液态玻璃实现仲裁：与独立玻璃模块共存时选择提供方
-│   ├── VideoDownloadManager.java # 视频下载：任务状态机/断点续传/HLS 分片/转封装/保存/通知
-│   ├── CustomTextSelection.java # 自绘制文本选择（禁用系统选择 API）
-│   ├── PreferenceReceiver.java  # 设置写回广播接收（镜像同步 RemotePreferences）
-│   └── hooks/                   # 各功能 Hook 按模块拆分
-│       ├── GeneralHook.java     #   通用：版本检测 / 屏蔽更新 / 伪装通知权限
-│       ├── AdFilterHook.java    #   广告过滤：开屏 / 信息流 / 气泡 / 角标
-│       ├── SettingsEntryHook.java # 设置页入口注入 + 内嵌设置面板
-│       ├── BottomTabHook.java   #   底部导航栏隐藏（tab 名版本自适应）
-│       ├── PromotePostHook.java #   推广贴屏蔽
-│       ├── PostFilterHook.java #   发帖过滤：等级 / 关键词 / AI 标题党 / 视频帖 / 点赞·评论·收藏阈值
-│       ├── CommentFilterHook.java # 评论过滤：插眼 / 无意义评论 + 关键词（#36）+ 游戏名接龙（#40）
-│       ├── FavourAutoCleanHook.java # 自动清理失效收藏（复用宿主清理请求）
-│       ├── AIClickbaitChecker.java # AI 标题党判定：OpenAI 兼容 / 批量 / 缓存 / 冷却
-│       ├── FeedItemHider.java #   信息流条目隐藏与复用恢复（推广贴 / 发帖过滤共用）
-│       ├── SingleColumnFeedHook.java # 单列信息流：屏蔽双列瀑布流（旧布局 + 首页 Epoxy 配对）
-│       ├── SearchPageCleanHook.java # 搜索页精简：隐藏搜索发现 / 黑盒热榜 / 顶部横幅
-│       ├── MessageRedDotHook.java # 消息红点精简：隐藏 ✉️ 未读红点 / 消息入口红数字（#38）
-│       ├── TextSelectHook.java  #   解除复制 / 标准文本选择 / 跨行选择
-│       ├── ImageShareHook.java  #   图片系统分享（优先保存系统相册）
-│       ├── ShareLinkPurifyHook.java # 净化分享链接
-│       ├── BrowserRedirectHook.java # 浏览器重定向 + 网页日志（多层拦截）
-│       ├── VideoDownloadHook.java # 视频下载：URL 捕获 + 悬浮按钮 + 底部面板
-│       ├── LiquidGlassBottomBarHook.java # 液态玻璃底栏：主 Activity 生命周期触发安装
-│       ├── WebViewDevToolsHook.java # 网页 DevTools：WebView Chrome 远程调试
-│       └── DailyTaskHook.java   #   每日任务：3 种分享类型自动完成
-│   └── liquidglass/             #   液态玻璃底栏：安装器 / 调节面板 / 配置 / 沉浸式 / 毛玻璃降级
-├── res/                         # 字符串 / drawable / raw（AGSL shader）
-└── resources/META-INF/xposed/   # 模块声明
+│   ├── yuki/HookEntry.kt               # YukiHook 入口与模块生命周期
+│   ├── MainModule.kt                   # Hook 安装编排、版本检测与配置迁移
+│   ├── App.kt / HeyboxPrefs.kt         # 应用与宿主进程配置存储
+│   ├── CommentPanel*.kt                # 评论长按面板配置与设置
+│   ├── ConfigBackup.kt / LogExport.kt  # 配置备份与日志导出
+│   ├── hooks/                          # 各功能 Hook 和设置面板
+│   ├── liquidglass/                    # 液态玻璃底栏
+│   ├── log/                            # 日志存储与写入
+│   ├── task/                           # 每日分享与限时任务
+│   ├── util/                           # 截图、分享等工具
+│   └── watch/                          # 动态监控与推送
+└── res/                                # 字符串、drawable 与 shader
 ```
 
 ## 模块声明
 
-全部声明在 `META-INF/xposed/`：
-
-```
-app/src/main/resources/META-INF/xposed/
-├── java_init.list      # 入口类
-├── module.prop         # minApiVersion=101
-└── scope.list          # 作用域
-```
-
-- 模块名称 / 描述：`android:label` / `android:description`（见 `res/values/strings.xml`）
+模块入口由 `yuki/HookEntry.kt` 的 YukiHook 注解声明，目标作用域为小黑盒（`com.max.xiaoheihe`），最低和目标 libxposed API 均为 102。构建时由 YukiHook 生成相应模块元数据；模块名称与描述在 `AndroidManifest.xml` 中配置。
 
 ## 构建与使用
 
-1. **环境**：Gradle 9.7.1，SDK Manager 需 **Platform 37**，JDK 17+
+1. **环境**：Gradle 9.9.2，SDK Manager 需 **Platform 37**，JDK 17+
 2. **编译**：
    - Windows：`gradlew.bat assembleDebug`
    - 命令行/CI：`./gradlew assembleDebug`
@@ -308,6 +280,7 @@ app/src/main/resources/META-INF/xposed/
 
 本项目在开发和实现过程中，参考或使用了以下开源项目和库，在此表示衷心感谢：
 
+- [YukiHook](https://github.com/HighCapable/YukiHook) — YukiHook 框架
 - [LSPosed](https://github.com/LSPosed/LSPosed) — Xposed 框架基础
 - [Libxposed api](https://github.com/libxposed/api) — Apache-2.0，现代 Xposed 模块 API
 - [Dexkit](https://github.com/LuckyPray/DexKit) — Apache-2.0，字节码特征分析

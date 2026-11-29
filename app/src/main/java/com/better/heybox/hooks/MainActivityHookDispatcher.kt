@@ -117,7 +117,7 @@ object MainActivityHookDispatcher {
             }
                                                          
             val b = ViewUtils.findMethod(observer, "b", Boolean::class.javaPrimitiveType!!)
-                ?: ViewUtils.findMethod(observer, "b", java.lang.Boolean::class.java)
+                ?: ViewUtils.findMethod(observer, "b", Boolean::class.javaObjectType)
             if (b == null) {
                 module.logd(Log.WARN, MainModule.TAG, "共享 MainActivity\$j#b 挂点未找到")
                 return

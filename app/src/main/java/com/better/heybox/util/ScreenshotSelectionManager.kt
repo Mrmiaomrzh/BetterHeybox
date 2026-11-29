@@ -250,8 +250,7 @@ class ScreenshotSelectionManager private constructor() {
         }
         lastInvalidCount = dropped
         if (DEBUG && (recovered > 0 || dropped > 0)) {
-            Log.i(
-                TAG, "截图诊断 选区校验 恢复=$recovered 丢弃=$dropped"
+            ScreenshotLog.i("截图诊断 选区校验 恢复=$recovered 丢弃=$dropped"
                         + " 有效=${valid.size} 已选=${selected.size}"
             )
         }
@@ -273,8 +272,7 @@ class ScreenshotSelectionManager private constructor() {
         if (position >= 0 && selection.adapterPosition >= 0) {
             if (position != selection.adapterPosition) {
                 if (DEBUG) {
-                    Log.i(
-                        TAG, "截图诊断 选区位置已变 " + describe(view)
+                    ScreenshotLog.i("截图诊断 选区位置已变 " + describe(view)
                                 + " 选中=${selection.adapterPosition} 当前=$position"
                     )
                 }
@@ -285,8 +283,7 @@ class ScreenshotSelectionManager private constructor() {
         val now = signature(view)
         val same = selection.signature.isEmpty() || selection.signature == now
         if (!same && DEBUG) {
-            Log.i(
-                TAG, "截图诊断 选区签名已变 " + describe(view)
+            ScreenshotLog.i("截图诊断 选区签名已变 " + describe(view)
                         + " old=${selection.signature} now=$now"
             )
         }
@@ -370,7 +367,7 @@ class ScreenshotSelectionManager private constructor() {
         queue.add(decor)
         var visited = 0
         while (!queue.isEmpty() && visited++ < 3000) {
-            val current = queue.poll()
+            val current = queue.poll() ?: break
             if (isWebView(current) && current.isShown
                 && current.width > 200 && current.height >= minHeight
             ) {
@@ -399,22 +396,21 @@ class ScreenshotSelectionManager private constructor() {
             val byId = if (bodyId == 0) null else ScreenshotIds.findDescendantById(decor, bodyId)
             val text = if (textId == 0) null else ScreenshotIds.findDescendantById(decor, textId)
             val title = if (titleId == 0) null else ScreenshotIds.findDescendantById(decor, titleId)
-            Log.i(
-                TAG, "截图诊断 post_content_container($bodyId)=" + describe(byId)
+            ScreenshotLog.i("截图诊断 post_content_container($bodyId)=" + describe(byId)
                         + " tv_content($textId)=" + describe(text)
                         + " tv_title($titleId)=" + describe(title)
             )
             if (text != null) {
-                Log.i(TAG, "截图诊断 tv_content 祖先=" + ancestorChain(text))
+                ScreenshotLog.i("截图诊断 tv_content 祖先=" + ancestorChain(text))
             }
             if (title != null) {
-                Log.i(TAG, "截图诊断 tv_title 祖先=" + ancestorChain(title))
+                ScreenshotLog.i("截图诊断 tv_title 祖先=" + ancestorChain(title))
             }
-            Log.i(TAG, "截图诊断 滚动容器=" + scrollerList(decor))
-            Log.i(TAG, "截图诊断 分页子块=" + childList(decor))
-            Log.i(TAG, "截图诊断 网页视图=" + webViewList(decor))
+            ScreenshotLog.i("截图诊断 滚动容器=" + scrollerList(decor))
+            ScreenshotLog.i("截图诊断 分页子块=" + childList(decor))
+            ScreenshotLog.i("截图诊断 网页视图=" + webViewList(decor))
         } catch (throwable: Throwable) {
-            Log.i(TAG, "截图诊断失败: $throwable")
+            ScreenshotLog.i("截图诊断失败: $throwable")
         }
     }
 
@@ -425,7 +421,7 @@ class ScreenshotSelectionManager private constructor() {
         var visited = 0
         var found = 0
         while (!queue.isEmpty() && visited++ < 3000 && found < 4) {
-            val current = queue.poll()
+            val current = queue.poll() ?: break
             if (isWebView(current)) {
                 found++
                 val parent: ViewParent? = current.parent
@@ -454,7 +450,7 @@ class ScreenshotSelectionManager private constructor() {
         var visited = 0
         var sections = 0
         while (!queue.isEmpty() && visited++ < 3000 && sections < 4) {
-            val current = queue.poll()
+            val current = queue.poll() ?: break
             if (current is ViewGroup && isScrollerLike(current)
                 && current.childCount > 0
                 && current.height > 400
@@ -506,7 +502,7 @@ class ScreenshotSelectionManager private constructor() {
         var visited = 0
         var count = 0
         while (!queue.isEmpty() && visited++ < 3000 && count < 12) {
-            val current = queue.poll()
+            val current = queue.poll() ?: break
             if (isScrollerLike(current)) {
                 var adapter = "?"
                 try {
@@ -582,7 +578,7 @@ class ScreenshotSelectionManager private constructor() {
             val minHeight = (decor.resources.displayMetrics.heightPixels * 0.35f).toInt()
             if (best.height < minHeight || hasRecyclerAncestor(best)) {
                 if (DEBUG) {
-                    Log.i(TAG, "截图诊断 正文派生被否 h=${best.height} 阈值=$minHeight")
+                    ScreenshotLog.i("截图诊断 正文派生被否 h=${best.height} 阈值=$minHeight")
                 }
                 return null
             }
@@ -684,7 +680,7 @@ class ScreenshotSelectionManager private constructor() {
     private fun cancelHostGesture(activity: Activity, event: MotionEvent) {
         try {
             val window = activity.window ?: return
-            val decor = window.decorView ?: return
+            val decor = window.decorView
             val cancel = MotionEvent.obtain(event)
             cancel.action = MotionEvent.ACTION_CANCEL
             decor.dispatchTouchEvent(cancel)
@@ -850,7 +846,7 @@ class ScreenshotSelectionManager private constructor() {
         queue.add(root)
         var visited = 0
         while (!queue.isEmpty() && visited++ < 4000) {
-            val current = queue.poll()
+            val current = queue.poll() ?: break
             if (current !== root && current.id == viewId) {
                 return true
             }
@@ -965,7 +961,7 @@ class ScreenshotSelectionManager private constructor() {
         @JvmStatic
         fun refreshDebug() {
             DEBUG = HeyboxPrefs.getBoolean(App.KEY_VERBOSE_LOG, false)
-            Log.i("BetterHeybox", "截图诊断 调试开关=$DEBUG")
+            ScreenshotLog.i("截图诊断 调试开关=$DEBUG")
         }
 
         @JvmStatic
@@ -1053,7 +1049,7 @@ class ScreenshotSelectionManager private constructor() {
             while (!queue.isEmpty() && visited++ < SIGNATURE_NODES
                 && builder.length < SIGNATURE_CHARS
             ) {
-                val current = queue.poll()
+                val current = queue.poll() ?: break
                 if (current is TextView) {
                     val text: CharSequence? = current.text
                     if (text != null && text.isNotEmpty()) {

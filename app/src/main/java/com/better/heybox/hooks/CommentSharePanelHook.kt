@@ -86,6 +86,7 @@ class CommentSharePanelHook(private val module: MainModule) {
         return null
     }
 
+    @Suppress("UNCHECKED_CAST")
     @Throws(Throwable::class)
     private fun hookPanelActions(cl: ClassLoader) {
         val manager = Class.forName("com.max.common.common.share.ShareViewManager", false, cl)
@@ -107,6 +108,10 @@ class CommentSharePanelHook(private val module: MainModule) {
                             + " / actions=" + (if (actions is List<*>) actions.size else -1)
                             + " / 回复=" + module.isEnabled(App.KEY_COMMENT_REPLY_PANEL, true)
                             + " / 截图=" + module.isEnabled(App.KEY_SCREENSHOT_ENABLED, true)
+                            + " / 图片保存开关[评论=" + module.isEnabled(App.KEY_COMMENT_BATCH_IMAGES, false)
+                            + ", 帖子=" + module.isEnabled(App.KEY_POST_BATCH_IMAGES, false)
+                            + ", 查看器=" + module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)
+                            + ", 按钮=" + module.isEnabled(App.KEY_POST_IMAGE_SAVE_BUTTON, false) + "]"
                 )
                 if (actions is MutableList<*> && commentForward) {
                     if (recorded == null) {
@@ -117,7 +122,7 @@ class CommentSharePanelHook(private val module: MainModule) {
                         )
                     } else {
                         appendReplyAction(actions as MutableList<Any?>, cl, context)
-                        appendScreenshotAction(actions as MutableList<Any?>, cl, context)
+                        appendScreenshotAction(actions, cl, context)
                     }
                 }
             } catch (t: Throwable) {
@@ -296,7 +301,7 @@ class CommentSharePanelHook(private val module: MainModule) {
                 val action = actionObject?.javaClass?.getMethod("getAction")?.invoke(actionObject)
                     ?: continue
                 val actionTag = action.javaClass.getMethod("getActionTag").invoke(action)
-                if (tag == actionTag.toString()) {
+                if (tag == actionTag?.toString()) {
                     return true
                 }
             }
@@ -342,7 +347,7 @@ class CommentSharePanelHook(private val module: MainModule) {
                 return null
             }
             val getActionTag = customActionClass.getMethod("getActionTag")
-            getActionTag.invoke(action).toString()
+            getActionTag.invoke(action)?.toString()
         } catch (t: Throwable) {
             null
         }

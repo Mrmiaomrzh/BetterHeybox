@@ -41,6 +41,7 @@ class VideoDownloadHook(private val module: MainModule) {
         hookW(cl)
     }
 
+    @Suppress("UNCHECKED_CAST")
     private fun hookW(cl: ClassLoader) {
         val context = App.resolveAppContext()
         val hasVerifiedA0 = VersionUtils.isHeyboxBuild(context, "1.3.400", 1149L) ||
@@ -52,10 +53,10 @@ class VideoDownloadHook(private val module: MainModule) {
             VersionUtils.isHeyboxBuild(context, "1.3.402", 1155L)
         val targets = mutableListOf(
             "setVideoRes" to arrayOf(String::class.java),
-            "setVideoRes" to arrayOf(String::class.java, java.util.Map::class.java),
-            "W" to arrayOf(String::class.java, java.util.Map::class.java)
+            "setVideoRes" to arrayOf(String::class.java, Map::class.java),
+            "W" to arrayOf(String::class.java, Map::class.java)
         )
-        if (hasVerifiedA0) targets.add("a0" to arrayOf(String::class.java, java.util.Map::class.java))
+        if (hasVerifiedA0) targets.add("a0" to arrayOf(String::class.java, Map::class.java))
         var installed = 0
         for ((name, signature) in targets) {
             try {

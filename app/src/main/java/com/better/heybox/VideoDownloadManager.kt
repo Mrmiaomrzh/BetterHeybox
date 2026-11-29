@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox
 
 import android.app.Notification
@@ -1486,8 +1487,8 @@ class VideoDownloadManager private constructor() {
             synchronized(tasks) {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    val url: String? = o.optString("url", null)
-                    if (url == null || tasks.containsKey(taskKey(url))) {
+                    val url: String = o.optString("url", "")
+                    if (url.isEmpty() || tasks.containsKey(taskKey(url))) {
                         continue
                     }
                     val st = DownloadStateRules.coerceRestoredState(
@@ -1515,13 +1516,13 @@ class VideoDownloadManager private constructor() {
                     }
                     val t = DownloadTask(url, headers, null)
                     t.state = st
-                    val savedPath = o.optString("path", null)
+                    val savedPath = o.optString("path", "")
                     t.savedPath = savedPath
-                    if (savedPath != null && savedPath.isEmpty()) {
+                    if (savedPath.isEmpty()) {
                         t.savedPath = null
                     }
-                    val uriStr: String? = o.optString("uri", null)
-                    if (uriStr != null && !uriStr.isEmpty()) {
+                    val uriStr: String = o.optString("uri", "")
+                    if (uriStr.isNotEmpty()) {
                         try {
                             t.resultUri = Uri.parse(uriStr)
                         } catch (ignored: Throwable) {
@@ -1544,7 +1545,7 @@ class VideoDownloadManager private constructor() {
             dir = if (context != null) context.getCacheDir() else null
         }
         if (dir == null) {
-            dir = File(System.getProperty("java.io.tmpdir"))
+            dir = File(System.getProperty("java.io.tmpdir") ?: ".")
         }
         val sub = File(dir, "betterheybox-video")
         if (!sub.exists() && !sub.mkdirs()) {

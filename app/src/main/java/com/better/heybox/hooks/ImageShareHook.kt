@@ -49,6 +49,11 @@ class ImageShareHook(private val module: MainModule) {
                 val result = chain.proceed()
                 if (result is List<*>) {
                     val currentMediaData = chain.arg(1)
+                    module.logd(
+                        Log.INFO, MainModule.TAG,
+                        "图片长按菜单命中: handlers=" + result.size + " / mediaData=" +
+                                (if (currentMediaData == null) "null" else currentMediaData.javaClass.name)
+                    )
                     appendBatchSaveHandler(result, currentMediaData, cl)
                     appendSystemShareHandler(result, currentMediaData, cl)
                 } else {
@@ -107,7 +112,13 @@ class ImageShareHook(private val module: MainModule) {
                     }
                 }
                 val previous = showingBatchDialog.get()
-                showingBatchDialog.set(hasBatchHandler(dialog))
+                val batchHandler = hasBatchHandler(dialog)
+                module.logd(
+                    Log.INFO, MainModule.TAG,
+                    "分享对话框显示: 图片会话=" + isImageForward(readForwardModel(dialog, cl), cl) +
+                            " / 含批量保存处理器=" + batchHandler
+                )
+                showingBatchDialog.set(batchHandler)
                 try { chain.proceed() } finally { showingBatchDialog.set(previous) }
             }
 
@@ -155,7 +166,7 @@ class ImageShareHook(private val module: MainModule) {
         } catch (_: Throwable) { false }
     }
 
-    // 1153: Components.e().c() is the data set shown by the image viewer.
+
     private fun snapshotViewerImages(cl: ClassLoader, current: Any?): List<Any> {
         val components = Class.forName("com.heybox.imageviewer.core.Components", false, cl)
         val singleton = components.declaredFields.first { it.type == components }.apply { isAccessible = true }.get(null)
@@ -168,10 +179,20 @@ class ImageShareHook(private val module: MainModule) {
     }
 
     private fun appendBatchSaveHandler(handlers: List<*>, mediaData: Any?, cl: ClassLoader) {
-        if (!module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)) return
+        if (!module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)) {
+            module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：开关关闭，跳过处理器注入")
+            return
+        }
         try {
-            if (handlers.filterNotNull().any { it.javaClass.getMethod("getTarget").invoke(it) == "BatchSaveImages" }) return
-            val callbackType = findLocalHandlerCallback(cl) ?: return
+            if (handlers.filterNotNull().any { it.javaClass.getMethod("getTarget").invoke(it) == "BatchSaveImages" }) {
+                module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：处理器已存在，跳过")
+                return
+            }
+            val callbackType = findLocalHandlerCallback(cl)
+            if (callbackType == null) {
+                module.logd(Log.WARN, MainModule.TAG, "图片查看器批量保存：未找到本地回调接口，跳过")
+                return
+            }
             val localHandler = Class.forName("com.max.common.common.share.local.c", false, cl)
             val callback = Proxy.newProxyInstance(cl, arrayOf(callbackType)) { _, method, _ ->
                 if (method.name == "invoke") startBatchSave(mediaData, cl)
@@ -181,6 +202,7 @@ class ImageShareHook(private val module: MainModule) {
                 .newInstance("BatchSaveImages", callback)
             @Suppress("UNCHECKED_CAST")
             (handlers as MutableList<Any?>).add(handler)
+            module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：已追加处理器，count=" + handlers.size)
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "追加批量保存处理器失败", t)
         }
@@ -199,21 +221,28 @@ class ImageShareHook(private val module: MainModule) {
     }
 
     private fun appendBatchSaveAction(actions: List<*>, cl: ClassLoader, context: Context?) {
-        if (!module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)) return
+        if (!module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)) {
+            module.logd(Log.INFO, MainModule.TAG, "图片分享面板批量保存：开关关闭，跳过动作注入")
+            return
+        }
         try {
             if (actions.filterNotNull().any {
                 val action = it.javaClass.getMethod("getAction").invoke(it)
                 action != null && action.javaClass.getMethod("getActionTag").invoke(action) == "BatchSaveImages"
-            }) return
+            }) {
+                module.logd(Log.INFO, MainModule.TAG, "图片分享面板批量保存：动作已存在，跳过")
+                return
+            }
             val actionType = Class.forName("com.max.data.model.share.IAction", false, cl)
             val custom = Class.forName("com.max.data.model.share.IAction\$CustomAction", false, cl)
                 .getConstructor(String::class.java).newInstance("BatchSaveImages")
             val action = Class.forName("com.max.data.bean.share.ActionObj", false, cl).getConstructor(
-                String::class.java, Integer::class.javaObjectType, String::class.java,
+                String::class.java, Int::class.javaObjectType, String::class.java,
                 String::class.java, String::class.java, String::class.java, actionType
             ).newInstance("批量保存原图", resolveShareArrowIcon(context), null, null, null, null, custom)
             @Suppress("UNCHECKED_CAST")
             (actions as MutableList<Any?>).add(action)
+            module.logd(Log.INFO, MainModule.TAG, "图片分享面板批量保存：已追加「批量保存原图」")
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "追加批量保存动作失败", t)
         }
@@ -289,7 +318,7 @@ class ImageShareHook(private val module: MainModule) {
                         val service = Class.forName("com.max.xiaoheihe.network.i", false, cl).getMethod("a").invoke(null)
                         val api = Class.forName("com.max.xiaoheihe.network.e", false, cl)
                         val observable = api.getMethod("N9", String::class.java).invoke(service, current)
-                        // Subscribe off the batch thread so a stalled host request cannot block the whole batch.
+
                         val rx = Class.forName("io.reactivex.z", false, cl)
                         val schedulerType = Class.forName("io.reactivex.h0", false, cl)
                         val scheduler = Class.forName("io.reactivex.schedulers.b", false, cl).getMethod("d").invoke(null)
@@ -318,8 +347,8 @@ class ImageShareHook(private val module: MainModule) {
         }
     }
 
-    // This unsigned max-c thumbnail query only applies an image transformation.
-    // Never strip other query parameters, which may contain authentication or signatures.
+
+
     private fun originalFromKnownThumbnail(url: String): String? {
         val uri = try { Uri.parse(url) } catch (_: Exception) { return null }
         val host = uri.host?.lowercase(Locale.ROOT) ?: return null
@@ -438,7 +467,7 @@ class ImageShareHook(private val module: MainModule) {
                 .newInstance("SystemShare")
 
             val actionObject = actionObjClass.getConstructor(
-                String::class.java, Integer::class.javaObjectType, String::class.java,
+                String::class.java, Int::class.javaObjectType, String::class.java,
                 String::class.java, String::class.java, String::class.java, actionClass
             ).newInstance(
                 "系统分享", resolveShareArrowIcon(context), null, null, null, null, customAction

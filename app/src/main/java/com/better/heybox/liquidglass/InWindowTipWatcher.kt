@@ -48,7 +48,7 @@ internal object InWindowTipWatcher {
         }
         try {
             val decor = activity.getWindow().getDecorView()
-            if (decor == null || sWatchedDecor.get() == decor) {
+            if (sWatchedDecor.get() == decor) {
                 return
             }
             stop()

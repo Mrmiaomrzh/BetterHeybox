@@ -263,6 +263,7 @@ object SessionGuard {
     ) {
         val livedMs = maxOf(0L, now - startedAt)
         val exitDetails = previousExitDetails(context, previousPid, startedAt, now)
+        LogRecorder.recordBlockingGated(Log.INFO, TAG, "Session env: " + EnvironmentInfo.oneLine(context))
         if (javaCrash) {
             LogRecorder.recordBlocking(
                 Log.WARN, TAG,

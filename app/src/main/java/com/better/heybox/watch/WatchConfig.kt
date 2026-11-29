@@ -197,7 +197,7 @@ class WatchConfig private constructor(
             var best: String? = null
             val m = java.util.regex.Pattern.compile("(\\d{5,20})").matcher(s)
             while (m.find()) {
-                val g = m.group(1)
+                val g = m.group(1) ?: continue
                 val cur = best
                 if (cur == null || g.length > cur.length) {
                     best = g

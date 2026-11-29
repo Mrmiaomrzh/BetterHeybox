@@ -129,7 +129,7 @@ internal object GlassConfig {
             HeyboxPrefs.setString(App.KEY_GLASS_BAR_LAYOUT, barLayoutMode.toString())
             HeyboxPrefs.setString(App.KEY_GLASS_TAB_SELECT_COLOR, formatColor(tabSelectColor))
             HeyboxPrefs.setString(App.KEY_GLASS_TAB_SELECT_ALPHA, tabSelectAlphaPct.toString())
-            HeyboxPrefs.setString(App.KEY_GLASS_TAB_ORDER, tabOrder ?: "")
+            HeyboxPrefs.setString(App.KEY_GLASS_TAB_ORDER, tabOrder)
         } catch (t: Throwable) {
             LiquidGlassLog.logErr("config save failed", t)
         }

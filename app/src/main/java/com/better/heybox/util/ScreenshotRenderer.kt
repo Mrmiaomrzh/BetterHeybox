@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox.util
 
 import android.app.Activity
@@ -189,7 +190,8 @@ object ScreenshotRenderer {
     }
 
     @JvmStatic
-    fun captureUnit(unit: View?, bgColor: Int): Bitmap? {
+    @JvmOverloads
+    fun captureUnit(unit: View?, bgColor: Int, beforeDraw: Runnable? = null): Bitmap? {
         if (unit == null) {
             return null
         }
@@ -211,7 +213,7 @@ object ScreenshotRenderer {
                 View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            val measured = unit.measuredHeight
+            var measured = unit.measuredHeight
             if (!fixedHeight) {
                 height = fallbackHeight(measured, originalHeight)
             }
@@ -220,13 +222,44 @@ object ScreenshotRenderer {
             }
             unit.layout(0, 0, width, height)
 
+            if (beforeDraw != null) {
+
+
+                try {
+                    beforeDraw.run()
+                } catch (ignored: Throwable) {
+                }
+                if (!fixedHeight) {
+                    try {
+                        unit.measure(
+                            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                        )
+                        val remeasured = unit.measuredHeight
+                        if (remeasured > 0) {
+                            measured = remeasured
+                            val nextHeight = fallbackHeight(remeasured, originalHeight)
+                            if (nextHeight > 0) {
+                                height = nextHeight
+                                unit.layout(0, 0, width, height)
+                            }
+                        }
+                    } catch (ignored: Throwable) {
+                    }
+                }
+
+                try {
+                    beforeDraw.run()
+                } catch (ignored: Throwable) {
+                }
+            }
+
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.drawColor(bgColor)
             unit.draw(canvas)
             if (ScreenshotSelectionManager.DEBUG) {
-                Log.i(
-                    "BetterHeybox", "截图诊断 单元绘制 " + unit.javaClass.simpleName
+                ScreenshotLog.i("截图诊断 单元绘制 " + unit.javaClass.simpleName
                             + " 原 h=" + originalHeight + " measured=" + measured
                             + " -> 位图 " + width + "x" + height
                 )
@@ -246,11 +279,13 @@ object ScreenshotRenderer {
     }
 
     @JvmStatic
+    @JvmOverloads
     fun captureWebViewAsync(
         activity: Activity?,
         web: View?,
         bgColor: Int,
-        callback: BitmapCallback?
+        callback: BitmapCallback?,
+        refreshHide: ((Runnable) -> Unit)? = null
     ) {
         if (web == null || callback == null) {
             callback?.onCaptured(null)
@@ -279,11 +314,12 @@ object ScreenshotRenderer {
         }
         for (attempt in 0 until 3) {
             try {
-                Log.i(
-                    "BetterHeybox", "截图诊断 网页拼接 宽=$width 视口高=$viewHeight"
+                ScreenshotLog.i("截图诊断 网页拼接 宽=$width 视口高=$viewHeight"
                             + " 总高=$total 内容高=$content attempt=$attempt"
                 )
-                WebStitcher(activity, web, width, viewHeight, total, bgColor, callback, 0).start()
+                WebStitcher(
+                    activity, web, width, viewHeight, total, bgColor, callback, 0, refreshHide
+                ).start()
                 return
             } catch (error: OutOfMemoryError) {
                 total /= 2
@@ -380,7 +416,8 @@ object ScreenshotRenderer {
         total: Int,
         private val bgColor: Int,
         private val callback: BitmapCallback,
-        private val attempt: Int
+        private val attempt: Int,
+        private val refreshHide: ((Runnable) -> Unit)?
     ) {
 
         private var captureHeight = viewHeight
@@ -408,8 +445,7 @@ object ScreenshotRenderer {
 
         fun start() {
             if (ScreenshotSelectionManager.get().isDebug()) {
-                Log.i(
-                    "BetterHeybox", "截图诊断 网页拼接开始 宽=$width 视口高=$viewHeight"
+                ScreenshotLog.i("截图诊断 网页拼接开始 宽=$width 视口高=$viewHeight"
                             + " 预算高=$total 内容高=" + contentHeight(web) + " attempt=$attempt"
                             + " 已滚动=$savedScrollY"
                 )
@@ -428,8 +464,7 @@ object ScreenshotRenderer {
             } catch (ignored: Throwable) {
             }
             if (ScreenshotSelectionManager.get().isDebug()) {
-                Log.i(
-                    "BetterHeybox", "截图诊断 网页可见高=$captureHeight"
+                ScreenshotLog.i("截图诊断 网页可见高=$captureHeight"
                             + " 视图高=$viewHeight"
                 )
             }
@@ -462,7 +497,19 @@ object ScreenshotRenderer {
                 web.scrollTo(0, 0)
             } catch (ignored: Throwable) {
             }
-            handler.postDelayed({ allocate() }, WARMUP_SETTLE_MS.toLong())
+            handler.postDelayed({
+
+                val hook = refreshHide
+                if (hook != null) {
+                    try {
+                        hook.invoke(Runnable { allocate() })
+                        return@postDelayed
+                    } catch (throwable: Throwable) {
+                        ScreenshotLog.i("截图诊断 重隐藏失败=" + throwable)
+                    }
+                }
+                allocate()
+            }, WARMUP_SETTLE_MS.toLong())
         }
 
         private fun allocate() {
@@ -471,8 +518,7 @@ object ScreenshotRenderer {
                 lastStableContent = measured
                 stableTries++
                 if (ScreenshotSelectionManager.get().isDebug()) {
-                    Log.i(
-                        "BetterHeybox", "截图诊断 等内容高度稳定 第 $stableTries"
+                    ScreenshotLog.i("截图诊断 等内容高度稳定 第 $stableTries"
                                 + " 次 内容高=$measured"
                     )
                 }
@@ -541,8 +587,7 @@ object ScreenshotRenderer {
                 if (ScreenshotSelectionManager.get().isDebug()) {
                     web.getLocationOnScreen(location)
                     top = location[1] - windowLocation[1]
-                    Log.i(
-                        "BetterHeybox", "截图诊断 网页入屏 top=$top"
+                    ScreenshotLog.i("截图诊断 网页入屏 top=$top"
                                 + " 视口高=$viewHeight 窗口高=$windowHeight"
                     )
                 }
@@ -593,8 +638,7 @@ object ScreenshotRenderer {
             if (scrollJammed && jamRetries < 10 && contentNow > max(drawn, actual) + 4) {
                 jamRetries++
                 if (ScreenshotSelectionManager.get().isDebug()) {
-                    Log.i(
-                        "BetterHeybox", "截图诊断 滚动到不了目标，等页面重新布局 第 "
+                    ScreenshotLog.i("截图诊断 滚动到不了目标，等页面重新布局 第 "
                                 + jamRetries + " 次 requested=$requested actual=$actual"
                                 + " 内容高=$contentNow 已拼=$drawn"
                     )
@@ -607,8 +651,7 @@ object ScreenshotRenderer {
             }
             val bottomReached = scrollJammed
             if (ScreenshotSelectionManager.get().isDebug()) {
-                Log.i(
-                    "BetterHeybox", "截图诊断 网页滚动 requested=$requested"
+                ScreenshotLog.i("截图诊断 网页滚动 requested=$requested"
                             + " actual=$actual 已拼=$drawn 到底=$bottomReached"
                             + " 内容高=" + contentHeight(web)
                 )
@@ -745,7 +788,7 @@ object ScreenshotRenderer {
             val sig = if (uniform) 0L else signature(chunk)
             if (!uniform && drawn > 0 && lastChunkSignature != 0L && sig == lastChunkSignature) {
                 if (ScreenshotSelectionManager.get().isDebug()) {
-                    Log.i("BetterHeybox", "截图诊断 分块与上一块相同，判定已到内容底部")
+                    ScreenshotLog.i("截图诊断 分块与上一块相同，判定已到内容底部")
                 }
                 chunk.recycle()
                 finish()
@@ -758,8 +801,7 @@ object ScreenshotRenderer {
                 overlapOk = overlapMatches(contentTop, chunk, overlap)
             }
             if (ScreenshotSelectionManager.get().isDebug()) {
-                Log.i(
-                    "BetterHeybox", "截图诊断 WebView 分块 y=$contentStart"
+                ScreenshotLog.i("截图诊断 WebView 分块 y=$contentStart"
                             + " 重叠校验=$overlap 校验通过=$overlapOk"
                             + " 高=$chunkHeight 空白=$uniform 已拼=$drawn"
                 )
@@ -774,7 +816,7 @@ object ScreenshotRenderer {
                 retries++
                 if (retries <= CHUNK_RETRIES) {
                     if (ScreenshotSelectionManager.get().isDebug()) {
-                        Log.i("BetterHeybox", "截图诊断 重叠不一致，重截当前位置 第 $retries 次")
+                        ScreenshotLog.i("截图诊断 重叠不一致，重截当前位置 第 $retries 次")
                     }
                     handler.postDelayed({
                         val actual: Int = try {
@@ -786,7 +828,7 @@ object ScreenshotRenderer {
                     }, SETTLE_EXTRA_MS * 2L)
                     return
                 }
-                Log.w("BetterHeybox", "截图诊断 重叠多次不一致，强制接受当前分块")
+                ScreenshotLog.w("截图诊断 重叠多次不一致，强制接受当前分块")
                 restartNeeded = true
             }
             retries = 0
@@ -797,8 +839,7 @@ object ScreenshotRenderer {
                 blankRetries++
                 if (blankRetries <= 3) {
                     if (ScreenshotSelectionManager.get().isDebug()) {
-                        Log.i(
-                            "BetterHeybox", "截图诊断 分块空白，错位重绘后重取 第 "
+                        ScreenshotLog.i("截图诊断 分块空白，错位重绘后重取 第 "
                                     + blankRetries + " 次 y=$contentTop"
                         )
                     }
@@ -819,7 +860,7 @@ object ScreenshotRenderer {
                     return
                 }
                 if (contentHeight(web) > drawn + 6) {
-                    Log.w("BetterHeybox", "截图诊断 分块持续空白，改用软件绘制兜底 y=$contentTop")
+                    ScreenshotLog.w("截图诊断 分块持续空白，改用软件绘制兜底 y=$contentTop")
                     captureFallback(contentTop)
                     return
                 }
@@ -830,7 +871,7 @@ object ScreenshotRenderer {
             val usedHeight = min(chunkHeight, lastRow + 1)
             val at = max(0, contentStart)
             if (ScreenshotSelectionManager.get().isDebug()) {
-                Log.i("BetterHeybox", "截图诊断 长图落点 y=$at 高度=$chunkHeight")
+                ScreenshotLog.i("截图诊断 长图落点 y=$at 高度=$chunkHeight")
             }
             val previous = drawn
             try {
@@ -914,7 +955,7 @@ object ScreenshotRenderer {
                     y += blockHeight
                 }
                 if (ScreenshotSelectionManager.get().isDebug()) {
-                    Log.i("BetterHeybox", "截图诊断 重叠块比较 总数=$blocks 差异=$different")
+                    ScreenshotLog.i("截图诊断 重叠块比较 总数=$blocks 差异=$different")
                 }
                 blocks == 0 || different * 100 <= blocks * 12
             } catch (ignored: Throwable) {
@@ -953,8 +994,7 @@ object ScreenshotRenderer {
                 return
             }
             finishing = true
-            Log.i(
-                "BetterHeybox", "截图诊断 网页拼接结束 drawn=$drawn total=$total"
+            ScreenshotLog.i("截图诊断 网页拼接结束 drawn=$drawn total=$total"
                         + " attempt=$attempt 重排重试=$restartNeeded 已滚动=$savedScrollY"
             )
             try {
@@ -999,7 +1039,7 @@ object ScreenshotRenderer {
         }
         if (parts.size == 1) {
             val only = parts[0]
-            return only?.copy(Bitmap.Config.ARGB_8888, false)
+            return only.copy(Bitmap.Config.ARGB_8888, false)
         }
 
         val density = context.resources.displayMetrics.density
@@ -1009,10 +1049,7 @@ object ScreenshotRenderer {
         var contentWidth = 0
         var contentHeight = gap * (parts.size - 1)
         for (part in parts) {
-            if (part == null) {
-                continue
-            }
-            contentWidth = max(contentWidth, part.width)
+                        contentWidth = max(contentWidth, part.width)
             contentHeight += part.height
         }
         if (contentWidth <= 0 || contentHeight <= 0) {
@@ -1037,7 +1074,7 @@ object ScreenshotRenderer {
 
         var y = padding
         for (part in parts) {
-            if (part == null || part.isRecycled) {
+            if (part.isRecycled) {
                 continue
             }
             val x = padding + (contentWidth - part.width) / 2f

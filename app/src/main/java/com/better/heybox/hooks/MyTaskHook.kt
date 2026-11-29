@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox.hooks
 
 import android.app.Activity

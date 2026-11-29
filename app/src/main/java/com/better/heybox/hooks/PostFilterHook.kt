@@ -256,7 +256,7 @@ class PostFilterHook(module: MainModule) {
                     if (raw !is List<*> || !hasSyncRule() || isExcludedListCaller()) {
                         return@intercept raw
                     }
-                    val filtered = filterBbsLinks(raw as List<*>)
+                    val filtered = filterBbsLinks(raw)
                     return@intercept filtered ?: raw
                 }
                 module.logd(
@@ -374,7 +374,7 @@ class PostFilterHook(module: MainModule) {
                 if (!(context is ContextWrapper)) {
                     break
                 }
-                val base = (context as ContextWrapper).baseContext
+                val base = context.baseContext
                 if (base == null || base == context) {
                     break
                 }
@@ -467,8 +467,8 @@ class PostFilterHook(module: MainModule) {
             return null
         }
         val t0 = android.os.SystemClock.uptimeMillis()
-        ModuleStats.feedFlowListItems.addAndGet((listObj as List<*>).size)
-        for (item in listObj as List<*>) {
+        ModuleStats.feedFlowListItems.addAndGet(listObj.size)
+        for (item in listObj) {
             if (item == null) {
                 continue
             }
@@ -558,10 +558,17 @@ class PostFilterHook(module: MainModule) {
     }
 
     private val probeCount = AtomicInteger()
+    private val probeKeys = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    )
 
     private fun probe(where: String, detail: String) {
         try {
             if (!probeActive()) {
+                return
+            }
+            val key = where + "|" + detail.substringBefore(" ").substringBefore("=")
+            if (!probeKeys.add(key)) {
                 return
             }
             val n = probeCount.incrementAndGet()
@@ -753,7 +760,7 @@ class PostFilterHook(module: MainModule) {
                 val m = walk.getDeclaredMethod("hasVideo")
                 if (m.parameterCount == 0
                     && (m.returnType == Boolean::class.javaPrimitiveType
-                    || m.returnType == java.lang.Boolean::class.java)
+                    || m.returnType == Boolean::class.javaObjectType)
                 ) {
                     m.isAccessible = true
                     found = m
@@ -916,7 +923,7 @@ class PostFilterHook(module: MainModule) {
         }
         val t0 = android.os.SystemClock.uptimeMillis()
         try {
-            fixWaterfallRowInternal(obj as ViewGroup)
+            fixWaterfallRowInternal(obj)
         } finally {
             ModuleStats.slow("首页成对行排版", android.os.SystemClock.uptimeMillis() - t0)
         }
@@ -1031,7 +1038,7 @@ class PostFilterHook(module: MainModule) {
         val result = chain.proceed()
         try {
             val raw = chain.arg(0)
-            val title = if (raw is String) raw as String else null
+            val title = if (raw is String) raw else null
             if (probeActive()) {
                 probe(
                     "全宽卡", "view=" + (if (itemView == null) "null" else itemView.javaClass.simpleName)
@@ -1216,6 +1223,9 @@ class PostFilterHook(module: MainModule) {
     private fun levelBlocked(item: Any?): Boolean {
         val min = cfg().minLevel
         if (min <= 0) {
+            return false
+        }
+        if (SearchContextTracker.isFollowContext()) {
             return false
         }
         val level = readUserLevel(item)

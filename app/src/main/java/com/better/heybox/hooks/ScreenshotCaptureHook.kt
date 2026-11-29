@@ -31,11 +31,13 @@ import com.better.heybox.ThemeUtils
 import com.better.heybox.util.ScreenshotCleanupHelper
 import com.better.heybox.util.ScreenshotExporter
 import com.better.heybox.util.ScreenshotIds
+import com.better.heybox.util.ScreenshotLog
 import com.better.heybox.util.ScreenshotRenderer
 import com.better.heybox.util.ScreenshotSelectionManager
 import com.better.heybox.util.ScreenshotUnit
 import com.better.heybox.util.WebViewHider
 import java.lang.ref.WeakReference
+import java.util.ArrayDeque
 import java.lang.reflect.Method
 import kotlin.math.max
 import kotlin.math.min
@@ -247,8 +249,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         val comment = matchesCommentBlock(decor, activity)
         val targets = body != null || comment
         if (targets && ScreenshotSelectionManager.get().isDebug()) {
-            Log.i(
-                "BetterHeybox", "截图诊断 入口判定 正文=" + describe(body)
+            ScreenshotLog.i("截图诊断 入口判定 正文=" + describe(body)
                         + " 评论块=" + comment + " activity=" + activity.javaClass.simpleName
             )
         }
@@ -592,13 +593,12 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             for (i in selections.indices) {
                 val selection = selections[i]
                 val unit = selection.view
-                Log.i(
-                    "BetterHeybox", "截图诊断 选择[$i] pos="
+                ScreenshotLog.i("截图诊断 选择[$i] pos="
                             + selection.adapterPosition + " w=" + unit.width
                             + " h=" + unit.height + " 在窗口内=" + isMostlyOnScreen(unit)
                 )
             }
-            Log.i("BetterHeybox", "截图诊断 选择汇总 选中=$wanted 有效=${selections.size}")
+            ScreenshotLog.i("截图诊断 选择汇总 选中=$wanted 有效=${selections.size}")
         }
         manager.exit()
 
@@ -675,8 +675,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         }
         val unit = units[index]
         val cleanup = ScreenshotCleanupHelper()
-        Log.i(
-            "BetterHeybox", "截图诊断 截图路径 单元=" + unit.javaClass.name
+        ScreenshotLog.i("截图诊断 截图路径 单元=" + unit.javaClass.name
                     + " WebView=" + ScreenshotSelectionManager.isWebView(unit)
                     + " w=" + unit.width + " h=" + unit.height
                     + " 屏幕内=" + isMostlyOnScreen(unit)
@@ -695,15 +694,25 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                 ScreenshotRenderer.layoutForCapture(unit)
                 val again = cleanup.hideInside(unit)
                 if (again > 0 && ScreenshotSelectionManager.get().isDebug()) {
-                    Log.i("BetterHeybox", "截图诊断 补隐藏=$again")
+                    ScreenshotLog.i("截图诊断 补隐藏=$again")
                 }
             } catch (throwable: Throwable) {
                 module.logd(Log.DEBUG, TAG, "补隐藏失败: $throwable")
             }
         }
+
+
+        val innerWebs = if (ScreenshotSelectionManager.isWebView(unit)) {
+            ArrayList<android.webkit.WebView>()
+        } else {
+            collectWebViews(unit, 4)
+        }
         val next = ScreenshotRenderer.BitmapCallback { part ->
             try {
                 WebViewHider.restore(unit)
+                for (web in innerWebs) {
+                    WebViewHider.restore(web)
+                }
             } catch (throwable: Throwable) {
                 module.logd(Log.DEBUG, TAG, "还原网页隐藏失败: $throwable")
             }
@@ -714,8 +723,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             }
             if (part != null) {
                 if (ScreenshotSelectionManager.get().isDebug()) {
-                    Log.i(
-                        "BetterHeybox", "截图诊断 单元视图 h=" + unit.height
+                    ScreenshotLog.i("截图诊断 单元视图 h=" + unit.height
                                 + " w=" + unit.width + " -> 位图 " + part.width + "x"
                                 + part.height
                     )
@@ -726,10 +734,21 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         }
         if (ScreenshotSelectionManager.isWebView(unit)) {
             val started = booleanArrayOf(false)
+
+            val refreshHide: (Runnable) -> Unit = { hideDone ->
+                try {
+                    WebViewHider.hide(unit, ScreenshotCleanupHelper.currentRules(), hideDone)
+                } catch (throwable: Throwable) {
+                    module.logd(Log.DEBUG, TAG, "重隐藏脚本失败: $throwable")
+                    hideDone.run()
+                }
+            }
             val start = Runnable {
                 if (!started[0]) {
                     started[0] = true
-                    ScreenshotRenderer.captureWebViewAsync(activity, unit, background, next)
+                    ScreenshotRenderer.captureWebViewAsync(
+                        activity, unit, background, next, refreshHide
+                    )
                 }
             }
             var injected = false
@@ -743,19 +762,83 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             }
             return
         }
-        var part: Bitmap? = null
-        try {
-            part = ScreenshotRenderer.captureUnit(unit, background)
-        } catch (throwable: Throwable) {
-            module.logd(Log.ERROR, TAG, "截图失败: $throwable", throwable)
-        } finally {
+        val drawn = booleanArrayOf(false)
+        val draw = Runnable {
+            if (drawn[0]) {
+                return@Runnable
+            }
+            drawn[0] = true
+            val preDraw = Runnable {
+                try {
+                    val count = cleanup.hideInside(unit)
+                    if (count > 0 && ScreenshotSelectionManager.get().isDebug()) {
+                        ScreenshotLog.i("截图诊断 绘制前隐藏=$count")
+                    }
+                } catch (throwable: Throwable) {
+                    module.logd(Log.DEBUG, TAG, "绘制前隐藏失败: $throwable")
+                }
+            }
+            var part: Bitmap? = null
             try {
-                unit.layout(originalBounds[0], originalBounds[1], originalBounds[2], originalBounds[3])
-                unit.requestLayout()
-            } catch (ignored: Throwable) {
+                part = ScreenshotRenderer.captureUnit(unit, background, preDraw)
+            } catch (throwable: Throwable) {
+                module.logd(Log.ERROR, TAG, "截图失败: $throwable", throwable)
+            } finally {
+                try {
+                    unit.layout(
+                        originalBounds[0], originalBounds[1], originalBounds[2], originalBounds[3]
+                    )
+                    unit.requestLayout()
+                } catch (ignored: Throwable) {
+                }
+            }
+            next.onCaptured(part)
+        }
+        if (innerWebs.isEmpty()) {
+            draw.run()
+            return
+        }
+        ScreenshotLog.i("截图诊断 单元内嵌网页=" + innerWebs.size)
+        val pending = intArrayOf(innerWebs.size)
+        val readyOne = Runnable {
+            pending[0] = pending[0] - 1
+            if (pending[0] <= 0) {
+                draw.run()
             }
         }
-        next.onCaptured(part)
+        val rules = ScreenshotCleanupHelper.currentRules()
+        for (web in innerWebs) {
+            var injected = false
+            try {
+                injected = WebViewHider.hide(web, rules, readyOne)
+            } catch (throwable: Throwable) {
+                module.logd(Log.DEBUG, TAG, "内嵌网页隐藏失败: $throwable")
+            }
+            if (!injected) {
+                readyOne.run()
+            }
+        }
+        unit.postDelayed(Runnable { draw.run() }, 700)
+    }
+
+    private fun collectWebViews(root: View, limit: Int): ArrayList<android.webkit.WebView> {
+        val found = ArrayList<android.webkit.WebView>()
+        val queue = ArrayDeque<View>()
+        queue.add(root)
+        var visited = 0
+        while (!queue.isEmpty() && visited++ < 400 && found.size < limit) {
+            val current = queue.poll() ?: break
+            if (current !== root && ScreenshotSelectionManager.isWebView(current)) {
+                found.add(current as android.webkit.WebView)
+                continue
+            }
+            if (current is ViewGroup) {
+                for (i in 0 until current.childCount) {
+                    queue.add(current.getChildAt(i))
+                }
+            }
+        }
+        return found
     }
 
     private fun saveAndShare(context: Context, image: Bitmap, share: Boolean) {
@@ -771,7 +854,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             try {
                 if (share) {
                     if (shareNoSave) {
-                        // The no-save option is strict: never fall back to MediaStore/gallery.
+
                         result = ScreenshotExporter.prepareShareScreenshot(image, context)
                         if (result == null) {
                             failure = "临时分享文件创建失败"

@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox
 
 import android.app.Activity
@@ -54,6 +55,7 @@ import com.highcapable.yukihookapi.hook.core.api.priority.YukiHookPriority
 import com.highcapable.yukihookapi.hook.log.YLog
 import com.highcapable.yukihookapi.hook.param.HookChain
 import com.highcapable.yukihookapi.hook.param.PackageParam
+import java.io.File
 import java.lang.reflect.Member
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -100,11 +102,16 @@ class MainModule private constructor(private val param: PackageParam) {
         }
     }
 
-    private fun legacyPreferences(): SharedPreferences? = try {
-        val prefs = param.preferences(App.PREFS_GROUP)
-        prefs.javaClass.getMethod("getCurrent\$yukihook_core").invoke(prefs) as SharedPreferences
-    } catch (t: Throwable) {
-        null
+    private fun legacyPreferencesSnapshot(): Map<String, *>? {
+        return try {
+            val prefs = param.preferences(App.PREFS_GROUP)
+            if (!prefs.isAvailable) return null
+            val remote = prefs.javaClass.getMethod("getCurrent\$yukihook_core").invoke(prefs) as SharedPreferences
+            val snapshot = remote.all ?: return null
+            if (prefs.isAvailable) snapshot else null
+        } catch (t: Throwable) {
+            null
+        }
     }
 
     fun getModuleApplicationInfo(): ApplicationInfo = param.module.appInfo
@@ -153,6 +160,16 @@ class MainModule private constructor(private val param: PackageParam) {
         }
     }
 
+    private fun cleanupRemovedLsposedLogs(context: Context) {
+        try {
+            val dir = File(File(context.filesDir, "betterheybox"), "lsposed")
+            if (dir.exists()) {
+                dir.deleteRecursively()
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun activateIfNotDowngraded(app: Any?) {
         val own = ownVersionCode()
         var floor = -1L
@@ -161,6 +178,7 @@ class MainModule private constructor(private val param: PackageParam) {
             if (appContext != null) {
                 HeyboxPrefs.init(appContext)
                 migrateLegacyPreferences()
+                cleanupRemovedLsposedLogs(appContext)
             }
         } catch (ignored: Throwable) {
         }
@@ -219,7 +237,7 @@ class MainModule private constructor(private val param: PackageParam) {
 
     private fun ownVersionCode(): Long {
         try {
-            val info = getModuleApplicationInfo() ?: return -1L
+            val info = getModuleApplicationInfo()
             val pkg = getPackageArchiveInfoCompat(info.sourceDir) ?: return -1L
             return if (Build.VERSION.SDK_INT >= 28) pkg.getLongVersionCode() else pkg.versionCode.toLong()
         } catch (t: Throwable) {
@@ -242,6 +260,11 @@ class MainModule private constructor(private val param: PackageParam) {
             targetClassLoader = cl
         }
         CrashGuard.install()
+
+        if (isPushProcess()) {
+            installPushProcessHooks(cl)
+            return
+        }
 
         try {
             SessionGuard.onProcessStart(App.resolveAppContext())
@@ -337,6 +360,28 @@ class MainModule private constructor(private val param: PackageParam) {
         logd(Log.INFO, TAG, "Hook 安装流程结束（因开关关闭延迟安装 ${pendingHookCount.get()} 个）")
 
         CrashGuard.installLate()
+    }
+
+    private fun isPushProcess(): Boolean {
+        return try {
+            App.currentProcessName().endsWith(":pushservice")
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private fun installPushProcessHooks(cl: ClassLoader?) {
+        val loader = cl ?: return
+        if (!isEnabled(App.KEY_WATCH_ENABLED, false)) {
+            logd(Log.INFO, TAG, "推送进程：动态推送未开启，跳过 Hook")
+            return
+        }
+        try {
+            WatchHook(this).install(loader)
+            logd(Log.INFO, TAG, "推送进程：仅安装动态推送 Hook")
+        } catch (t: Throwable) {
+            logd(Log.WARN, TAG, "推送进程：动态推送 Hook 安装失败", t)
+        }
     }
 
     fun interface HookInstaller {
@@ -487,14 +532,13 @@ class MainModule private constructor(private val param: PackageParam) {
         val local = HeyboxPrefs.get() ?: return
         try {
             if (local.getBoolean(LEGACY_MIGRATION_COMPLETE, false)) return
-            val remote = legacyPreferences() ?: return
-            // Obtain the complete snapshot before staging any changes, so a failed read is retryable.
-            val snapshot = remote.all ?: return
+
+            val snapshot = legacyPreferencesSnapshot() ?: return
             val editor = local.edit()
             for ((key, value) in snapshot) {
                 if (key !in LEGACY_SUPPORTED_KEYS || local.contains(key)) continue
                 val booleanKey = key in App.BOOLEAN_DEFAULTS ||
-                    key == App.KEY_DAILY_TASK_RESET || key == App.KEY_DAILY_TASK_SILENT
+                    key == App.KEY_DAILY_TASK_RESET
                 when {
                     booleanKey && value is Boolean -> editor.putBoolean(key, value)
                     !booleanKey && value is String -> editor.putString(key, value)
@@ -502,7 +546,7 @@ class MainModule private constructor(private val param: PackageParam) {
             }
             editor.putBoolean(LEGACY_MIGRATION_COMPLETE, true)
             if (!editor.commit()) {
-                // SharedPreferences updates its in-memory map even when disk persistence fails.
+
                 local.edit().remove(LEGACY_MIGRATION_COMPLETE).apply()
                 log(Log.WARN, TAG, "旧配置迁移提交失败，将在下次启动重试")
             }
@@ -647,7 +691,6 @@ class MainModule private constructor(private val param: PackageParam) {
             App.KEY_DAILY_TASK_RESET,
             App.KEY_SHARE_CHANNEL,
             App.KEY_DAILY_TASK_BACK_HOME,
-            App.KEY_DAILY_TASK_SILENT,
             App.KEY_MY_TASK_ENABLED,
             App.KEY_MY_TASK_AUTO_POST,
             App.KEY_MY_TASK_AUTO_WARNED,
@@ -794,7 +837,9 @@ class MainModule private constructor(private val param: PackageParam) {
                         "1.3.399",
                         "1.3.400",
                         "1.3.401",
-                        "1.3.402"
+                        "1.3.402",
+                        "1.3.403",
+                        "1.3.404"
                     )
                 )
             )

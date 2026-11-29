@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION")
 package com.better.heybox.hooks
 
 import android.content.Context
@@ -245,7 +246,7 @@ class PostDetailCleanHook(private val module: MainModule) {
                     if (!looksLikeRelevantSearchTitle(text)) {
                         return@intercept result
                     }
-                    val row = findTextRowContainer(view) ?: return@intercept result
+                    val row = findTextRowContainer(view)
                     val hits = sTextHideHits.incrementAndGet()
                     if (hits <= 8) {
                         module.logd(
@@ -881,7 +882,7 @@ class PostDetailCleanHook(private val module: MainModule) {
                         }
                         return
                     }
-                    val base = (context as android.content.ContextWrapper).baseContext
+                    val base = context.baseContext
                     if (base == null || base === context) {
                         return
                     }
@@ -950,7 +951,7 @@ class PostDetailCleanHook(private val module: MainModule) {
             collectRelevantSearchTitles(root, 0, intArrayOf(0), titleNodes)
             var changed = false
             for (title in titleNodes) {
-                val container = findTextRowContainer(title) ?: continue
+                val container = findTextRowContainer(title)
                 if (container.width > 0 && container.height > 0
                     && container.height > title.height * 12
                 ) {
@@ -1285,7 +1286,7 @@ class PostDetailCleanHook(private val module: MainModule) {
         }
 
         private fun observeCandidates(root: View) {
-            val scope = scopeOf(root) ?: return
+            val scope = scopeOf(root)
             collectCandidates(scope, 0, intArrayOf(0))
         }
 
@@ -1618,7 +1619,7 @@ class PostDetailCleanHook(private val module: MainModule) {
             try {
                 val context: Context? = root.context
                 val resources: Resources? = context?.resources
-                if (resources != null && context != null) {
+                if (resources != null) {
                     id = resources.getIdentifier(name, "id", context.packageName)
                     if (id == 0) {
                         id = resources.getIdentifier(name, "id", MainModule.TARGET_PKG)

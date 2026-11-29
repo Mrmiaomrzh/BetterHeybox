@@ -68,7 +68,7 @@ object WatchBanner {
             }
             var n: Pending? = null
             while (!QUEUE.isEmpty()) {
-                val p = QUEUE.pollFirst()
+                val p = QUEUE.pollFirst() ?: break
                 if (p.activity.get() != null) {
                     n = p
                     break

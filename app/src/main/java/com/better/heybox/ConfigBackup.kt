@@ -103,7 +103,7 @@ object ConfigBackup {
             val strings = JSONObject()
             for (key in STRING_KEYS) {
                 val value = stringReader.get(key, "")
-                strings.put(key, value ?: "")
+                strings.put(key, value)
             }
             val root = JSONObject()
             root.put(KEY_FORMAT, FORMAT)

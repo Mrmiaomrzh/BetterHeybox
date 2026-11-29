@@ -52,7 +52,7 @@ object BaseAdapterBindDispatcher {
                 val bind = base.getDeclaredMethod("onBindViewHolder", holder, Integer.TYPE)
                 module.hook(bind).intercept { chain ->
                     val viewHolder = chain.arg(0)
-                    val position = (chain.arg(1) as java.lang.Number).intValue()
+                    val position = (chain.arg(1) as Number).toInt()
                     val snapshot = callbacks.toList()
                     for (cb in snapshot) {
                         try {

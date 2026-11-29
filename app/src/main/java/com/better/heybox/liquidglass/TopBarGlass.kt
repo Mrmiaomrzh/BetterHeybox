@@ -1,3 +1,4 @@
+@file:Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
 package com.better.heybox.liquidglass
 
 import android.app.Activity
@@ -223,7 +224,7 @@ internal object TopBarGlass {
             )
             val state = LiftState(
                 scroller.paddingTop, oldMargin,
-                scroller is ViewGroup && (scroller as ViewGroup).clipToPadding,
+                scroller is ViewGroup && scroller.clipToPadding,
                 true
             )
             state.shifted.putAll(shiftedChildren)
@@ -536,7 +537,7 @@ internal object TopBarGlass {
         }
         LiquidGlassLog.log(
             Log.VERBOSE, "topbar lift pick: fallback "
-                    + fallback!!.javaClass.simpleName + " top=" + fallbackTop
+                    + fallback.javaClass.simpleName + " top=" + fallbackTop
                     + " hits=" + logHits
         )
         return fallback
@@ -833,7 +834,7 @@ internal object TopBarGlass {
             if (activity.window == null) {
                 return
             }
-            val decor: View = activity.window!!.decorView ?: return
+            val decor: View = activity.window.decorView
             val bar = findTitleBar(decor) ?: return
 
             apply(activity, null)
@@ -1830,7 +1831,7 @@ internal object TopBarGlass {
             val hideBar = bar != null && bar !== mDecor
                     && bar.visibility == View.VISIBLE
             if (hideBar) {
-                bar!!.visibility = INVISIBLE
+                bar.visibility = INVISIBLE
             }
 
             val srcRoot = captureSource()
@@ -1886,7 +1887,7 @@ internal object TopBarGlass {
 
                     val listScroll = scrollOffsetOf(scroller)
                     if (hideBar) {
-                        bar!!.visibility = barVis
+                        bar.visibility = barVis
                     }
 
                     if (abs(dy) > OVERLAY_ALIGN_TOLERANCE_PX) {
@@ -1931,7 +1932,7 @@ internal object TopBarGlass {
                 LiquidGlassLog.logErr("topbar overlay capture failed", t)
             } finally {
                 if (hideBar) {
-                    bar!!.visibility = barVis
+                    bar.visibility = barVis
                 }
                 setVisibility(oldVis)
                 mCapturing = false

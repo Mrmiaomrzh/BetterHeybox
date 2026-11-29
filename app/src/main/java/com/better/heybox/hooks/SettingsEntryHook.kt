@@ -33,10 +33,10 @@ import com.better.heybox.Checkpoint
 import com.better.heybox.ConfigBackup
 import com.better.heybox.CommentPanelSettings
 import com.better.heybox.DexKitResolver
+import com.better.heybox.Diagnostics
 import com.better.heybox.GlassProvider
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.HeyboxTargets
-import com.better.heybox.LogExport
 import com.better.heybox.LogRecorder
 import com.better.heybox.MainModule
 import com.better.heybox.log.LogWriterStats
@@ -217,7 +217,7 @@ class SettingsEntryHook(private val module: MainModule) {
             return
         }
         if (requestCode != REQUEST_EMBEDDED_EXPORT && requestCode != REQUEST_EMBEDDED_IMPORT &&
-            requestCode != REQUEST_EMBEDDED_LOG_EXPORT
+            requestCode != REQUEST_EMBEDDED_DIAG_EXPORT
         ) {
             return
         }
@@ -790,7 +790,7 @@ class SettingsEntryHook(private val module: MainModule) {
             }
         }
         titleBarCls.getMethod("setNavigationOnClickListener", ocl).invoke(titleBar, backListener)
-        (titleBar as View).setLayoutParams(
+        titleBar.setLayoutParams(
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, module.dp(activity, 44f)
             )
@@ -980,7 +980,7 @@ class SettingsEntryHook(private val module: MainModule) {
                     })
 
                     Action.EXPORT_LOG -> setRowClick(itemCls, item, View.OnClickListener { _ ->
-                        startEmbeddedLogExport(activity)
+                        startEmbeddedDiagnosticsExport(activity)
                     })
 
                     Action.PICK_DIR -> setRowClick(itemCls, item, View.OnClickListener { _ ->
@@ -1226,13 +1226,14 @@ class SettingsEntryHook(private val module: MainModule) {
                 "setChecked",
                 java.lang.Boolean.TYPE, java.lang.Boolean.TYPE
             ).invoke(item, cur, false)
-            registerSwitchItem(def.key!!, item)
+            registerSwitchItem(def.key, item)
             val listenerCls: Class<*> = Class.forName(
                 "android.widget.CompoundButton\$OnCheckedChangeListener", false, cl
             )
             val listener: Any = CompoundButton.OnCheckedChangeListener { _, isChecked ->
                 try {
-                    if (writeEmbeddedBoolean(activity, def.key!!, isChecked) && def.restart) {
+                    val written = writeEmbeddedBoolean(activity, def.key, isChecked)
+                    if (written && def.restart) {
                         showRestartAppDialog(activity, cl)
                     }
                     if (App.KEY_CUSTOM_TEXT_SELECT == def.key ||
@@ -1285,7 +1286,7 @@ class SettingsEntryHook(private val module: MainModule) {
                         }
                     }
                     if (!mutexApplying) {
-                        applySwitchMutex(activity, def.key!!, isChecked)
+                        applySwitchMutex(activity, def.key, isChecked)
                     }
                 } catch (t: Throwable) {
                     module.logd(Log.ERROR, MainModule.TAG, "开关监听回调异常: " + def.title, t)
@@ -2500,7 +2501,7 @@ class SettingsEntryHook(private val module: MainModule) {
         }
     }
 
-    /** Returns an absolute, writable directory path; null means invalid input. */
+
     private fun normalizeImageCachePath(activity: Activity, raw: String): String? {
         val path = raw.trim()
         if (path.isEmpty()) {
@@ -2687,49 +2688,61 @@ class SettingsEntryHook(private val module: MainModule) {
         }
     }
 
-    private fun startEmbeddedLogExport(activity: Activity) {
-        val logPath = LogRecorder.getLogFilePath()
-        val logFile = if (logPath != null) File(logPath) else null
-        if (logFile == null || !logFile.exists() || logFile.length() == 0L) {
-            Toast.makeText(
-                activity, "暂无日志文件：请先开启「记录日志」，再打开一次小黑盒，然后回来导出",
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
+    private fun startEmbeddedDiagnosticsExport(activity: Activity) {
         try {
-            sPendingPick = PickCallback { uri -> writeEmbeddedLogExport(activity, uri) }
-            val fileName = "BetterHeybox日志_" + SimpleDateFormat("yyMMdd_HHmmss", Locale.US)
-                .format(Date()) + ".txt"
+            sPendingPick = PickCallback { uri -> writeEmbeddedDiagnosticsExport(activity, uri) }
+            val fileName = "BetterHeybox诊断_" + SimpleDateFormat("yyMMdd_HHmmss", Locale.US)
+                .format(Date()) + ".zip"
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
             intent.addCategory(Intent.CATEGORY_OPENABLE)
-            intent.setType("text/plain")
+            intent.setType("application/zip")
             intent.putExtra(Intent.EXTRA_TITLE, fileName)
-            activity.startActivityForResult(intent, REQUEST_EMBEDDED_LOG_EXPORT)
+            activity.startActivityForResult(intent, REQUEST_EMBEDDED_DIAG_EXPORT)
         } catch (t: Throwable) {
-            module.logd(Log.ERROR, MainModule.TAG, "打开日志导出选择器失败: " + t)
+            module.logd(Log.ERROR, MainModule.TAG, "打开诊断包选择器失败: " + t)
             Toast.makeText(activity, "导出失败，请重试", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun writeEmbeddedLogExport(activity: Activity, uri: Uri) {
-        try {
-            val content = LogExport.buildExportText(activity)
-            val resolver = activity.contentResolver
-            val os = resolver.openOutputStream(uri)
-            if (os == null) {
-                Toast.makeText(activity, "导出失败，请重试", Toast.LENGTH_SHORT).show()
-                return
+    private fun writeEmbeddedDiagnosticsExport(activity: Activity, uri: Uri) {
+        val appContext = activity.applicationContext
+        Toast.makeText(activity, "正在收集诊断信息…", Toast.LENGTH_SHORT).show()
+        Thread {
+            var error: String? = null
+            try {
+                val os = appContext.contentResolver.openOutputStream(uri)
+                if (os == null) {
+                    error = "无法写入文件"
+                } else {
+                    os.use { out ->
+                        Diagnostics.writeZip(appContext, out)
+                        out.flush()
+                    }
+                }
+            } catch (t: Throwable) {
+                error = t.toString()
+                module.logd(Log.ERROR, MainModule.TAG, "写入诊断包失败: " + t)
             }
-            os.use { out ->
-                out.write(content.toByteArray(StandardCharsets.UTF_8))
-                out.flush()
+            val message = if (error == null) {
+                "诊断包已导出；LSPosed 日志请自行单独提供"
+            } else {
+                "诊断包导出失败：" + error
             }
-            LogRecorder.recordEvent("内嵌面板日志已导出: " + uri)
-            Toast.makeText(activity, "日志已导出", Toast.LENGTH_SHORT).show()
-        } catch (t: Throwable) {
-            module.logd(Log.ERROR, MainModule.TAG, "写入日志导出文件失败: " + t)
-            Toast.makeText(activity, "导出失败，请重试", Toast.LENGTH_SHORT).show()
+            if (error == null) {
+                LogRecorder.recordEvent("内嵌面板诊断包已导出: " + uri)
+            }
+            try {
+                activity.runOnUiThread {
+                    if (!activity.isFinishing) {
+                        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (ignored: Throwable) {
+            }
+        }.apply {
+            name = "BetterHeybox-DiagnosticsExport"
+            isDaemon = true
+            start()
         }
     }
 
@@ -3234,7 +3247,7 @@ class SettingsEntryHook(private val module: MainModule) {
     private fun modulePackageName(): String {
         try {
             val info = module.getModuleApplicationInfo()
-            if (info != null && info.packageName != null && !info.packageName.isEmpty()) {
+            if (info.packageName.isNotEmpty()) {
                 return info.packageName
             }
         } catch (ignored: Throwable) {
@@ -3280,6 +3293,12 @@ class SettingsEntryHook(private val module: MainModule) {
         LogRecorder.setContext(activity)
         HeyboxPrefs.init(activity)
         val localOk = HeyboxPrefs.setBoolean(key, value)
+        module.logd(
+            Log.INFO, MainModule.TAG,
+            "内嵌开关写入: key=" + key + ", value=" + value + ", ok=" + localOk
+                    + ", 回读=" + HeyboxPrefs.getBoolean(key, !value)
+                    + ", 文件=" + HeyboxPrefs.contains(key)
+        )
         module.invalidateLogSwitches()
         module.onSettingChanged(key)
         LogRecorder.recordEvent(
@@ -3781,7 +3800,7 @@ class SettingsEntryHook(private val module: MainModule) {
                     val labels = arrayOfNulls<String>(found.size)
                     for (i in found.indices) {
                         val id = found[i][0]
-                        labels[i] = found[i][1] + (if (id == null) "" else ("  #" + id))
+                        labels[i] = found[i][1] + "  #" + id
                     }
                     val labelArr = labels.requireNoNulls()
                     withHeyboxDialog(
@@ -3989,7 +4008,7 @@ class SettingsEntryHook(private val module: MainModule) {
                         if (dup || set.size >= com.better.heybox.watch.WatchConfig.MAX_USERS) {
                             continue
                         }
-                        set.add(if (u[1] == null || u[1].isEmpty()) uid else (uid + "  # " + u[1]))
+                        set.add(if (u[1].isEmpty()) uid else (uid + "  # " + u[1]))
                         added++
                     }
                     if (added > 0) {
@@ -4446,8 +4465,8 @@ class SettingsEntryHook(private val module: MainModule) {
 
         private const val REQUEST_EMBEDDED_EXPORT = 0x4248
         private const val REQUEST_EMBEDDED_IMPORT = 0x4249
-        private const val REQUEST_EMBEDDED_LOG_EXPORT = 0x424A
         private const val REQUEST_PICK_SAVE_DIR = 0x424B
+        private const val REQUEST_EMBEDDED_DIAG_EXPORT = 0x424C
 
         @Volatile
         private var sPendingPick: PickCallback? = null
@@ -4614,7 +4633,6 @@ class SettingsEntryHook(private val module: MainModule) {
             SettingsGroup(
                 "每日任务", arrayOf(
                     SwitchDef("自动完成每日分享任务", null, App.KEY_DAILY_TASK_ENABLED, false, false),
-                    SwitchDef("静默 API 模式（实验性）", "后台直接上报分享任务，完成后弹提示；失败不写打卡记录", App.KEY_DAILY_TASK_SILENT, false, false),
                     SwitchDef("完成后返回首页", "完成后自动退回首页", App.KEY_DAILY_TASK_BACK_HOME, true, false),
                     SwitchDef("帖子链接", "任务一：分享帖子", null, false, false, true, App.KEY_DAILY_TASK_PICTURE),
                     SwitchDef("游戏详情链接", "任务二：分享游戏详情", null, false, false, true, App.KEY_DAILY_TASK_NORMAL),
@@ -4649,7 +4667,11 @@ class SettingsEntryHook(private val module: MainModule) {
                         "清除日志", "删除模块日志文件与运行检查点", null, false, false,
                         true, null, Action.CLEAR_LOG
                     ),
-                    SwitchDef("导出日志", null, null, false, false, true, null, Action.EXPORT_LOG),
+                    SwitchDef(
+                        "导出日志",
+                        "zip：模块日志、logcat、异常退出；LSPosed 日志请自行单独提供",
+                        null, false, false, true, null, Action.EXPORT_LOG
+                    ),
                 )
             ),
             SettingsGroup(

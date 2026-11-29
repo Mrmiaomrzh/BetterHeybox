@@ -605,7 +605,7 @@ object WatchEngine {
             val copy = ArrayList(cfg.keywords)
             for (t in cfg.topics) {
                 val n = WatchConfig.topicName(t)
-                if (n != null && n.isNotEmpty() && !copy.contains(n)) {
+                if (n.isNotEmpty() && !copy.contains(n)) {
                     copy.add(n)
                 }
             }

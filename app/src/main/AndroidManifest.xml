@@ -10,7 +10,6 @@
         android:description="@string/module_description"
         tools:ignore="MissingApplicationIcon">
 
-
         <receiver
             android:name=".PreferenceReceiver"
             android:exported="true">

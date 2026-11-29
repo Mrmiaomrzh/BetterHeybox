@@ -136,10 +136,7 @@ class TextSelectHook(private val module: MainModule) {
     }
 
     private fun scheduleEnableTextSelect(content: View, attempt: Int) {
-        if (content == null) {
-            return
-        }
-        if (attempt > 15) {
+                if (attempt > 15) {
             module.logd(Log.WARN, MainModule.TAG, "正文 View 长时间未就绪，放弃开启文本选择")
             return
         }

@@ -180,9 +180,9 @@ class CommentFilterHook(module: MainModule) {
             if (!commentFilterActive() || result !is View) {
                 return result
             }
-            val row = result as View
+            val row = result
             val self = chain.instanceOrNull
-            val index = (chain.arg(0) as java.lang.Number).intValue()
+            val index = (chain.arg(0) as Number).toInt()
             val comment = rowItem(self, index)
             if (comment == null) {
                 return result
@@ -527,14 +527,14 @@ class CommentFilterHook(module: MainModule) {
             val text = itemRichText(item)
             probeRow(item, text)
             if (text.isEmpty() || gameLinkReasonForText(text) == null) {
-                restoreCyView(view as View)
+                restoreCyView(view)
                 return result
             }
             countHit("列表", "游戏名接龙（正文仅游戏链接）")
             module.logd(
                 Log.INFO, MainModule.TAG, "屏蔽评论[新评论行] 原因=游戏名接龙, 正文=" + abbreviate(text)
             )
-            hideCyView(view as View)
+            hideCyView(view)
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "新评论行过滤异常，放行: " + t)
         }
@@ -605,7 +605,7 @@ class CommentFilterHook(module: MainModule) {
         val result = chain.proceed()
         try {
             if (hidden > 0 && arg is List<*>) {
-                val list = arg as List<*>
+                val list = arg
                 if (list.size > 1 && floorKey != null) {
                     val loaded = list.size - 1
                     val total = parseInt(safeGet(floorKey, "getChildNum"), 0)
@@ -649,7 +649,7 @@ class CommentFilterHook(module: MainModule) {
         if (main == null || sub !is ViewGroup || floorKey == null) {
             return
         }
-        val group = sub as ViewGroup
+        val group = sub
         watchTouch(group)
         main.post { tryAutoLoad(group, floorKey, 0) }
     }
@@ -733,7 +733,7 @@ class CommentFilterHook(module: MainModule) {
             return if (text == null) "" else text.toString()
         }
         if (view is ViewGroup) {
-            val group = view as ViewGroup
+            val group = view
             for (i in 0 until group.childCount) {
                 val text = firstText(group.getChildAt(i), depth + 1)
                 if (!text.isEmpty()) {
@@ -1050,7 +1050,7 @@ class CommentFilterHook(module: MainModule) {
                 if (names.length > 0) {
                     names.append('/')
                 }
-                names.append(abbreviate(INVISIBLE.matcher(anchor.group(1)).replaceAll(""), 20))
+                names.append(abbreviate(INVISIBLE.matcher(anchor.group(1) ?: "").replaceAll(""), 20))
             }
             visible += relayVisibleCount(text, cursor, anchor.start(), ignoreEmoji)
             if (visible > MAX_RELAY_VISIBLE_CHARS) {
@@ -1099,7 +1099,7 @@ class CommentFilterHook(module: MainModule) {
                     + safeGet(comment, "getCommentid") + ", 作者=" + commentAuthor(comment)
                     + ", 长度=" + text.length + ", 链接数=" + links
                     + ", 残留可见字=" + visible + ", 链接文字="
-                    + (if (names.isEmpty()) "-" else names.toString())
+                    + (if (names.isEmpty()) "-" else names)
         )
     }
 
@@ -1278,7 +1278,7 @@ class CommentFilterHook(module: MainModule) {
                     return "regex:" + pattern.pattern()
                 }
             } else if (lower.contains(matcher as String)) {
-                return matcher as String
+                return matcher
             }
         }
         return null

@@ -185,7 +185,7 @@ class PromoteDetector private constructor() {
             for (name in getters) {
                 val value = readGetter(target, name)
                 if (value is Number) {
-                    return (value as java.lang.Number).intValue()
+                    return value.toInt()
                 }
                 if (value is String) {
                     val text = value.trim()
@@ -367,24 +367,24 @@ class PromoteDetector private constructor() {
                 val prev = GETTERS.putIfAbsent(cls, created)
                 byName = prev ?: created
             }
-            val cached = byName!![name]
+            val cached = byName[name]
             if (cached != null) {
                 return if (cached === NO_METHOD) null else cached as Method
             }
             var walk: Class<*>? = cls
             while (walk != null && walk != Any::class.java) {
                 try {
-                    val method = walk!!.getDeclaredMethod(name)
+                    val method = walk.getDeclaredMethod(name)
                     if (method.parameterCount == 0) {
                         method.isAccessible = true
-                        byName!![name] = method
+                        byName[name] = method
                         return method
                     }
                 } catch (ignored: Throwable) {
                 }
-                walk = walk!!.superclass
+                walk = walk.superclass
             }
-            byName!![name] = NO_METHOD
+            byName[name] = NO_METHOD
             return null
         }
     }

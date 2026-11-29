@@ -269,7 +269,7 @@ object ScreenshotIds {
         queue.add(root)
         var visited = 0
         while (!queue.isEmpty() && visited++ < 4000) {
-            val current = queue.poll()
+            val current = queue.poll() ?: break
             if (current !== root && current.id == viewId) {
                 return current
             }
