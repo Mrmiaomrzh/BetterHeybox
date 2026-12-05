@@ -165,6 +165,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_GLASS_TAB_ORDER = "glass_tab_order"
     const val KEY_POST_FILTER_SKIP_SEARCH = "post_filter_skip_search"
     const val KEY_POST_FILTER_SKIP_FOLLOW = "post_filter_skip_follow"
+    const val KEY_POST_FILTER_FOLLOW_BLOCK = "post_filter_follow_block"
     const val KEY_IMAGE_AUTO_ORIGINAL = "image_auto_original"
     const val KEY_IMAGE_CACHE_DIR = "image_cache_dir"
     const val KEY_COMMENT_AUTO_EXPAND = "comment_auto_expand"
@@ -344,6 +345,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             m.put(KEY_WATCH_STREAM_FETCH, false);
             m.put(KEY_POST_FILTER_SKIP_SEARCH, true);
             m.put(KEY_POST_FILTER_SKIP_FOLLOW, true);
+            m.put(KEY_POST_FILTER_FOLLOW_BLOCK, false);
             m.put(KEY_IMAGE_AUTO_ORIGINAL, false);
             m.put(KEY_COMMENT_AUTO_EXPAND, false);
             m.put(KEY_SCREENSHOT_SHARE_NO_SAVE, true);

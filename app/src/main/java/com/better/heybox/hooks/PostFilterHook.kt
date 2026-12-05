@@ -35,6 +35,15 @@ class PostFilterHook(module: MainModule) {
     @Volatile
     private var sFlowControllerRef: WeakReference<Any?>? = null
 
+    @Volatile
+    private var hostLoader: ClassLoader? = null
+
+    @Volatile
+    private var sOwnUserId: String? = null
+
+    @Volatile
+    private var sOwnUserIdAt = 0L
+
     private val sMain = Handler(Looper.getMainLooper())
 
     private val listAiCallback = AIClickbaitChecker.VerdictCallback { verdicts ->
@@ -83,6 +92,7 @@ class PostFilterHook(module: MainModule) {
     }
 
     fun install(cl: ClassLoader) {
+        hostLoader = cl
         hookWaterfallCard(cl)
         hookWaterfallRowContainer(cl)
         hookNewsLinkCard(cl)
@@ -393,17 +403,20 @@ class PostFilterHook(module: MainModule) {
     }
 
     private fun isEngagementFilteringExcludedContext(): Boolean {
-        if (SearchContextTracker.isSearchContext() || SearchContextTracker.isFollowContext()) {
+        val skipSearch = module.isEnabled(App.KEY_POST_FILTER_SKIP_SEARCH, true)
+        if (skipSearch && SearchContextTracker.isSearchContext()) {
+            return true
+        }
+        if (!followBlockEnabled() && isFollowLikeContext()) {
             return true
         }
         return try {
             for (frame in Thread.currentThread().stackTrace) {
                 val name = frame.className
-                if (name.startsWith("com.max.hbsearch.SearchNew")
-                    || name.startsWith("com.max.xiaoheihe.module.account.MeHomeActivity")
-                    || name.startsWith("com.max.xiaoheihe.module.account.FollowingAndFansActivity")
-                    || name.startsWith("com.max.xiaoheihe.module.account.specificsearch.")
-                ) {
+                if (skipSearch && name.startsWith("com.max.hbsearch.SearchNew")) {
+                    return true
+                }
+                if (name.startsWith("com.max.xiaoheihe.module.account.specificsearch.")) {
                     return true
                 }
             }
@@ -1225,7 +1238,7 @@ class PostFilterHook(module: MainModule) {
         if (min <= 0) {
             return false
         }
-        if (SearchContextTracker.isFollowContext()) {
+        if (!followBlockEnabled() && isFollowLikeContext()) {
             return false
         }
         val level = readUserLevel(item)
@@ -1336,8 +1349,84 @@ class PostFilterHook(module: MainModule) {
         return cfg().verbose
     }
 
+    private fun followBlockEnabled(): Boolean {
+        return module.isEnabled(App.KEY_POST_FILTER_FOLLOW_BLOCK, false)
+    }
+
+    private fun isFollowLikeContext(): Boolean {
+        if (SearchContextTracker.isFollowContext()) {
+            return true
+        }
+        return try {
+            for (frame in Thread.currentThread().stackTrace) {
+                val name = frame.className
+                if (name.startsWith("com.max.xiaoheihe.module.account.MeHomeActivity")
+                    || name.startsWith("com.max.xiaoheihe.module.account.FollowingAndFansActivity")
+                    || name.startsWith("com.max.xiaoheihe.module.bbs.UserBBSInfoFragment")
+                ) {
+                    return true
+                }
+            }
+            false
+        } catch (ignored: Throwable) {
+            false
+        }
+    }
+
+    private fun ownUserId(): String? {
+        val now = android.os.SystemClock.uptimeMillis()
+        val cached = sOwnUserId
+        if (cached != null && now - sOwnUserIdAt < OWN_ID_TTL_MS) {
+            return cached
+        }
+        sOwnUserIdAt = now
+        val cl = hostLoader
+        if (cl == null) {
+            return cached
+        }
+        val value = try {
+            Class.forName("com.max.xiaoheihe.utils.g1", false, cl)
+                .getMethod("j").invoke(null)
+        } catch (t: Throwable) {
+            null
+        }
+        val text = if (value == null) "" else stringify(value).trim()
+        sOwnUserId = if (text.isEmpty() || text == "-1") null else text
+        return sOwnUserId
+    }
+
+    private fun isOwnPost(item: Any?): Boolean {
+        if (item == null) {
+            return false
+        }
+        val own = ownUserId() ?: return false
+        val holder = safeInvoke(item, "getUser")
+            ?: safeInvoke(item, "getAuthor")
+            ?: item
+        for (name in AUTHOR_ID_GETTERS) {
+            val value = safeInvoke(holder, name) ?: continue
+            val text = stringify(value).trim()
+            if (text.isEmpty() || text == "-1" || text == "null") {
+                continue
+            }
+            if (text == own) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun blockReason(item: Any?, postOnly: Boolean): String? {
         if (item == null) {
+            return null
+        }
+        if (isOwnPost(item)) {
+            if (cfg().verbose) {
+                module.logd(Log.INFO, MainModule.TAG, "自身帖子跳过屏蔽: " + abbreviate(safeTitle(item)))
+            }
+            return null
+        }
+        if (!followBlockEnabled() && isFollowLikeContext()) {
             return null
         }
         if (cfg().promoteAd) {
@@ -1710,6 +1799,8 @@ class PostFilterHook(module: MainModule) {
     companion object {
 
         private const val CFG_TTL_MS = 1_000L
+        private const val OWN_ID_TTL_MS = 60_000L
+        private val AUTHOR_ID_GETTERS = arrayOf("getUserid", "getUser_id", "getUserId", "getUid")
         private const val PAIR_EMPTY_NAME = "WaterfallPairEmptyItemView"
         private const val BLOCK_TTL_MS = 10 * 60 * 1000L
         private const val BLOCK_INDEX_MAX = 2048

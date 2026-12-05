@@ -35,6 +35,9 @@ class ImageShareHook(private val module: MainModule) {
     @Volatile
     private var originalImageApi: Pair<ClassLoader, Method>? = null
 
+    @Volatile
+    private var lastViewerMediaData: Any? = null
+
     fun install(cl: ClassLoader) {
         BatchImageSaveHook.handler = { context, urls, loader -> startBatchSaveUrls(context, urls, loader) }
         hookImageLongPressMenu(cl)
@@ -58,7 +61,7 @@ class ImageShareHook(private val module: MainModule) {
                         "图片长按菜单命中: handlers=" + result.size + " / mediaData=" +
                                 (if (currentMediaData == null) "null" else currentMediaData.javaClass.name)
                     )
-                    appendBatchSaveHandler(result, currentMediaData, cl)
+                    if (currentMediaData != null) lastViewerMediaData = currentMediaData
                     appendSystemShareHandler(result, currentMediaData, cl)
                 } else {
                     module.logd(
@@ -72,6 +75,7 @@ class ImageShareHook(private val module: MainModule) {
             val openShare = customizer.getDeclaredMethod("h0", mediaData)
             module.hook(openShare).intercept { chain ->
                 pendingImageShareMediaData = chain.arg(0)
+                if (chain.arg(0) != null) lastViewerMediaData = chain.arg(0)
                 val pending = pendingImageShareMediaData
                 module.logd(
                     Log.INFO, MainModule.TAG, "图片长按分享入口命中: mediaData=" +
@@ -96,7 +100,6 @@ class ImageShareHook(private val module: MainModule) {
                             Log.INFO, MainModule.TAG,
                             "HBShareDialog 处理器列表命中（图片会话）: count=" + handlers.size
                         )
-                        appendBatchSaveHandler(handlers, pending, cl)
                         appendSystemShareHandler(handlers, pending, cl)
                     }
                     chain.proceed()
@@ -143,12 +146,43 @@ class ImageShareHook(private val module: MainModule) {
                     val context = ctxArg as? Context
                     if (showingBatchDialog.get() == true) appendBatchSaveAction(actions, cl, context)
                     appendSystemShareAction(actions, cl, context)
+                    appendViewerBatchSaveAction(actions, cl, context)
                 }
                 result
             }
+            val dispatcher: Class<*> = Class.forName(
+                "com.max.common.common.share.ShareChannelDispatcher", false, cl
+            )
+            val actionType: Class<*> = Class.forName("com.max.data.model.share.IAction", false, cl)
+            val modelType: Class<*> = Class.forName(
+                "com.max.data.model.share.BaseActionModel", false, cl
+            )
+            val dispatch = dispatcher.getDeclaredMethod(
+                "e", Context::class.java, actionType, modelType
+            )
+            module.hook(dispatch).intercept { chain ->
+                val action = chain.arg(1)
+                val tag = try {
+                    action?.javaClass?.getMethod("getActionTag")?.invoke(action) as? String
+                } catch (_: Throwable) { null }
+                module.logd(Log.DEBUG, MainModule.TAG, "分享分发命中: tag=" + (tag ?: "-"))
+                if (tag == VIEWER_BATCH_ACTION_TAG) {
+                    val context = chain.arg(0) as? Context
+                    val media = lastViewerMediaData
+                    val images = if (media == null) emptyList() else snapshotViewerImages(cl, media)
+                    if (context != null && images.isNotEmpty()) {
+                        startBatchSaveImages(context, images, cl)
+                    } else if (context != null) {
+                        Toast.makeText(context, "无法获取当前图片列表", Toast.LENGTH_SHORT).show()
+                    }
+                    return@intercept null
+                }
+                chain.proceed()
+            }
+            hookViewerShareClicks(cl)
             module.logd(
                 Log.INFO, MainModule.TAG,
-                "✔ 图片长按真实分享面板 Hook 已安装: BaseResUICustomizer.r"
+                "✔ 图片长按真实分享面板 Hook 已安装: BaseResUICustomizer.r + 点击监听"
             )
         } catch (t: Throwable) {
             module.logd(Log.ERROR, MainModule.TAG, "✘ 图片长按真实分享面板 Hook 失败", t)
@@ -172,56 +206,35 @@ class ImageShareHook(private val module: MainModule) {
 
 
     private fun snapshotViewerImages(cl: ClassLoader, current: Any?): List<Any> {
-        val components = Class.forName("com.heybox.imageviewer.core.Components", false, cl)
-        val singleton = components.declaredFields.first { it.type == components }.apply { isAccessible = true }.get(null)
-        val provider = components.getMethod("e").invoke(singleton)
-        val providerType = Class.forName("com.heybox.imageviewer.core.a", false, cl)
-        val items = providerType.getMethod("c").invoke(provider) as? List<*> ?: return emptyList()
-        if (items.none { it === current }) return emptyList()
-        val mediaType = Class.forName("com.max.xiaoheihe.utils.imageviewer.MediaData", false, cl)
-        return items.filterNotNull().filter { mediaType.isInstance(it) }.toList()
-    }
-
-    private fun appendBatchSaveHandler(handlers: List<*>, mediaData: Any?, cl: ClassLoader) {
-        if (!module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)) {
-            module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：开关关闭，跳过处理器注入")
-            return
-        }
-        try {
-            if (handlers.filterNotNull().any { it.javaClass.getMethod("getTarget").invoke(it) == "BatchSaveImages" }) {
-                module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：处理器已存在，跳过")
-                return
+        return try {
+            val components = Class.forName("com.heybox.imageviewer.core.Components", false, cl)
+            val singleton = components.declaredFields.first { it.type == components }.apply { isAccessible = true }.get(null)
+            val provider = components.getMethod("e").invoke(singleton)
+            val providerType = Class.forName("com.heybox.imageviewer.core.a", false, cl)
+            val mediaType = Class.forName("com.max.xiaoheihe.utils.imageviewer.MediaData", false, cl)
+            val currentUrl = try {
+                current?.javaClass?.getMethod("U")?.invoke(current) as? String
+            } catch (_: Throwable) { null }
+            for (name in VIEWER_PROVIDER_METHODS) {
+                val items = try {
+                    providerType.getMethod(name).invoke(provider) as? List<*>
+                } catch (_: Throwable) { null } ?: continue
+                val viewerItems = items.filterNotNull().filter { mediaType.isInstance(it) }
+                if (viewerItems.isEmpty()) continue
+                val matched = viewerItems.any { it === current } || (currentUrl != null && viewerItems.any {
+                    try { it.javaClass.getMethod("U").invoke(it) == currentUrl } catch (_: Throwable) { false }
+                })
+                module.logd(
+                    Log.DEBUG, MainModule.TAG,
+                    "图片查看器批量保存：取图 " + name + "() 共 " + viewerItems.size + " 张 / 命中当前=" + matched
+                )
+                if (matched) return viewerItems
             }
-            val callbackType = findLocalHandlerCallback(cl)
-            if (callbackType == null) {
-                module.logd(Log.WARN, MainModule.TAG, "图片查看器批量保存：未找到本地回调接口，跳过")
-                return
-            }
-            val localHandler = Class.forName("com.max.common.common.share.local.c", false, cl)
-            val callback = Proxy.newProxyInstance(cl, arrayOf(callbackType)) { _, method, _ ->
-                if (method.name == "invoke") startBatchSave(mediaData, cl)
-                if (method.returnType == Void.TYPE) null else batchKotlinUnit(cl)
-            }
-            val handler = localHandler.getConstructor(String::class.java, callbackType)
-                .newInstance("BatchSaveImages", callback)
-            @Suppress("UNCHECKED_CAST")
-            (handlers as MutableList<Any?>).add(handler)
-            module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：已追加处理器，count=" + handlers.size)
+            emptyList()
         } catch (t: Throwable) {
-            module.logd(Log.WARN, MainModule.TAG, "追加批量保存处理器失败", t)
+            module.logd(Log.WARN, MainModule.TAG, "图片查看器批量保存：读取查看器图片失败", t)
+            emptyList()
         }
-    }
-
-    private fun batchKotlinUnit(cl: ClassLoader): Any? {
-        for (name in arrayOf("kotlin.a2", "kotlin.b2", "kotlin.Unit")) {
-            try {
-                val type = Class.forName(name, false, cl)
-                val field = type.declaredFields.first { it.type == type && java.lang.reflect.Modifier.isStatic(it.modifiers) }
-                field.isAccessible = true
-                return field.get(null)
-            } catch (_: Throwable) { }
-        }
-        return null
     }
 
     private fun appendBatchSaveAction(actions: List<*>, cl: ClassLoader, context: Context?) {
@@ -252,19 +265,91 @@ class ImageShareHook(private val module: MainModule) {
         }
     }
 
-    private fun startBatchSave(current: Any?, cl: ClassLoader) {
+    private fun appendViewerBatchSaveAction(actions: List<*>, cl: ClassLoader, context: Context?) {
+        if (!module.isEnabled(App.KEY_VIEWER_BATCH_IMAGES, false)) {
+            module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：开关关闭，跳过动作注入")
+            return
+        }
+        if (lastViewerMediaData == null) return
         try {
-            if (current == null) return
-            val context = current.javaClass.getMethod("n").invoke(current) as Context
-            val images = snapshotViewerImages(cl, current)
-            if (images.isEmpty()) {
-                Toast.makeText(context, "无法获取当前图片列表", Toast.LENGTH_SHORT).show()
+            if (actions.filterNotNull().any { actionTagOf(it) == VIEWER_BATCH_ACTION_TAG }) {
+                module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：动作已存在，跳过")
                 return
             }
-            startBatchSaveImages(context, images, cl)
+            val actionType = Class.forName("com.max.data.model.share.IAction", false, cl)
+            val custom = Class.forName("com.max.data.model.share.IAction\$CustomAction", false, cl)
+                .getConstructor(String::class.java).newInstance(VIEWER_BATCH_ACTION_TAG)
+            val action = Class.forName("com.max.data.bean.share.ActionObj", false, cl).getConstructor(
+                String::class.java, Int::class.javaObjectType, String::class.java,
+                String::class.java, String::class.java, String::class.java, actionType
+            ).newInstance("批量保存原图", resolveShareArrowIcon(context), null, null, null, null, custom)
+            @Suppress("UNCHECKED_CAST")
+            (actions as MutableList<Any?>).add(action)
+            module.logd(Log.INFO, MainModule.TAG, "图片查看器批量保存：已追加「批量保存原图」动作")
         } catch (t: Throwable) {
-            module.logd(Log.WARN, MainModule.TAG, "启动批量保存失败", t)
+            module.logd(Log.WARN, MainModule.TAG, "追加图片查看器批量保存动作失败", t)
         }
+    }
+
+    private fun actionTagOf(action: Any?): String? {
+        if (action == null) return null
+        return try {
+            val inner = action.javaClass.getMethod("getAction").invoke(action)
+            inner?.javaClass?.getMethod("getActionTag")?.invoke(inner) as? String
+        } catch (_: Throwable) { null }
+    }
+
+    private fun hookViewerShareClicks(cl: ClassLoader) {
+        for (spec in VIEWER_CLICK_SPECS) {
+            try {
+                val cls = Class.forName(spec[0], false, cl)
+                val onClick = cls.getDeclaredMethod("onClick", android.view.View::class.java)
+                module.hook(onClick).intercept { chain ->
+                    val instance = chain.instanceOrNull
+                    val action = readObjectField(instance, spec[1])
+                    if (actionTagOf(action) == VIEWER_BATCH_ACTION_TAG) {
+                        val dialog = readObjectField(instance, spec[2]) as? android.app.Dialog
+                        val context = readObjectField(instance, spec[3]) as? Context
+                        module.logd(
+                            Log.INFO, MainModule.TAG,
+                            "图片查看器批量保存：点击命中 (" + cls.simpleName + ")"
+                        )
+                        if (context != null) {
+                            val media = lastViewerMediaData
+                            val images = if (media == null) emptyList() else snapshotViewerImages(cl, media)
+                            if (images.isEmpty()) {
+                                Toast.makeText(context, "无法获取当前图片列表", Toast.LENGTH_SHORT).show()
+                            } else {
+                                startBatchSaveImages(context, images, cl)
+                            }
+                        }
+                        try { dialog?.dismiss() } catch (_: Throwable) {}
+                        return@intercept null
+                    }
+                    chain.proceed()
+                }
+                module.logd(Log.DEBUG, MainModule.TAG, "图片查看器批量保存：点击监听已挂 " + cls.simpleName)
+            } catch (_: Throwable) {
+                module.logd(Log.DEBUG, MainModule.TAG, "图片查看器批量保存：点击类型不可用 " + spec[0])
+            }
+        }
+    }
+
+    private fun readObjectField(instance: Any?, name: String): Any? {
+        if (instance == null) return null
+        var cls: Class<*>? = instance.javaClass
+        while (cls != null) {
+            try {
+                val field = cls.getDeclaredField(name)
+                field.isAccessible = true
+                return field.get(instance)
+            } catch (_: NoSuchFieldException) {
+                cls = cls.superclass
+            } catch (_: Throwable) {
+                return null
+            }
+        }
+        return null
     }
 
     private fun startBatchSaveUrls(context: Context, urls: List<String>, cl: ClassLoader) {
@@ -664,6 +749,15 @@ class ImageShareHook(private val module: MainModule) {
     companion object {
 
         private const val ORIGINAL_IMAGE_API_PATH = "bbs/app/api/original/image"
+
+        private const val VIEWER_BATCH_ACTION_TAG = "BetterHeyboxViewerBatchSaveImages"
+
+        private val VIEWER_PROVIDER_METHODS = arrayOf("b", "d")
+
+        private val VIEWER_CLICK_SPECS = arrayOf(
+            arrayOf("com.max.common.common.share.j", "c", "d", "b"),
+            arrayOf("com.max.common.common.share.k", "d", "f", "c")
+        )
 
         private fun resolveShareArrowIcon(context: Context?): Int {
             if (context == null) {

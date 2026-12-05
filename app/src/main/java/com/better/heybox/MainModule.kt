@@ -753,6 +753,7 @@ class MainModule private constructor(private val param: PackageParam) {
             App.KEY_GLASS_TAB_ORDER,
             App.KEY_POST_FILTER_SKIP_SEARCH,
             App.KEY_POST_FILTER_SKIP_FOLLOW,
+            App.KEY_POST_FILTER_FOLLOW_BLOCK,
             App.KEY_IMAGE_AUTO_ORIGINAL,
             App.KEY_IMAGE_CACHE_DIR,
             App.KEY_COMMENT_AUTO_EXPAND,

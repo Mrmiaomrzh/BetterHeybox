@@ -103,13 +103,13 @@ class PostImageSaveButtonHook(private val module: MainModule) {
         try {
             val base = Class.forName("com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2", false, host.classLoader)
             if (base.isInstance(host)) {
-                fun call(value: Any?, name: String): Any? = value?.javaClass?.getMethod(name)?.invoke(value)
-                val vm = base.getMethod("s5").invoke(host)
-                val post = call(vm, "Z")
-                val section = call(post, "getPostContentSection")
-                val content = call(section, "getContent")
-                val images = call(content, "getImageTextContentModels") as? List<*>
-                val urls = images.orEmpty().mapNotNull { call(it, "getUrl") as? String }
+                fun safe(value: Any?, name: String): Any? = try { value?.javaClass?.getMethod(name)?.invoke(value) } catch (_: Throwable) { null }
+                val post = postModel(host)
+                val section = safe(post, "getPostContentSection")
+                val content = safe(section, "getContent")
+                val items = (safe(content, "getImageTextContentModels") as? List<*>).orEmpty() +
+                    (safe(content, "getContentModelList") as? List<*>).orEmpty()
+                val urls = items.mapNotNull { safe(it, "getUrl") as? String }
                     .filter { it.startsWith("https://") || it.startsWith("http://") }.distinct()
                 if (urls.isNotEmpty()) return urls
             }
@@ -147,6 +147,21 @@ class PostImageSaveButtonHook(private val module: MainModule) {
             val manager = host.javaClass.getMethod("getSupportFragmentManager").invoke(host) ?: return emptyList()
             visit(manager, 0)
         } catch (_: Throwable) { emptyList() }
+    }
+
+    private fun postModel(host: Activity): Any? {
+        // The map name that returns the post view model gets reshuffled between builds
+        // (1.3.402 s5(), 1.3.403+ v5()), so probe the known candidates in order.
+        try {
+            val base = Class.forName("com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2", false, host.classLoader)
+            if (!base.isInstance(host)) return null
+            for (name in POST_MODEL_GETTERS) {
+                val holder = try { base.getMethod(name).invoke(host) } catch (_: Throwable) { null } ?: continue
+                val post = try { holder.javaClass.getMethod("Z").invoke(holder) } catch (_: Throwable) { null }
+                if (post != null) return post
+            }
+        } catch (_: Throwable) { }
+        return null
     }
 
     private fun refresh(host: Activity) {
@@ -249,6 +264,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     companion object {
+        private val POST_MODEL_GETTERS = arrayOf("s5", "v5", "b5")
         private var current = WeakReference<PostImageSaveButtonHook>(null)
         internal fun currentImages(context: android.content.Context, linkId: String?): List<String> {
             val hook = current.get() ?: return emptyList()
@@ -257,12 +273,9 @@ class PostImageSaveButtonHook(private val module: MainModule) {
             while (owner is android.content.ContextWrapper && owner !is Activity) owner = owner.baseContext
             if (owner !== host || linkId.isNullOrBlank()) return emptyList()
             val currentId = try {
-                val base = Class.forName("com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2", false, host.classLoader)
-                if (!base.isInstance(host)) return emptyList()
-                val vm = base.getMethod("s5").invoke(host)
-                val post = vm.javaClass.getMethod("Z").invoke(vm)
-                val meta = post.javaClass.getMethod("getMetaInfo").invoke(post)
-                meta.javaClass.getMethod("getLinkId").invoke(meta)?.toString()
+                val post = hook.postModel(host)
+                val meta = post?.javaClass?.getMethod("getMetaInfo")?.invoke(post)
+                meta?.javaClass?.getMethod("getLinkId")?.invoke(meta)?.toString()
             } catch (_: Throwable) { null }
             return if (currentId == linkId) hook.currentUrls.toList() else emptyList()
         }

@@ -4119,6 +4119,11 @@ class SettingsEntryHook(private val module: MainModule) {
                     App.KEY_POST_NO_LEVEL, false, false
                 ),
                 SwitchDef(
+                    "关注列表参与屏蔽",
+                    "关闭时不屏蔽关注流、用户主页、粉丝列表；自己发布的帖子始终免屏蔽",
+                    App.KEY_POST_FILTER_FOLLOW_BLOCK, false, false
+                ),
+                SwitchDef(
                     "关键词屏蔽",
                     if (kwCount > 0) "已配置 " + kwCount + " 个"
                     else "命中标题或正文即屏蔽",
