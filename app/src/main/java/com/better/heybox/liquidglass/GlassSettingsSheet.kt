@@ -206,8 +206,8 @@ object GlassSettingsSheet {
         switchCard.addView(divider(activity, divider, density))
         switchCard.addView(
             switchRow(
-                activity, "自适应反色",
-                "标签文字随背景亮度切换黑白",
+                activity, "跟随应用深浅色",
+                "底栏文字与玻璃随小黑盒深浅色模式切换；关闭后按背景亮度反色",
                 GlassConfig.adaptiveChrome, textPrimary, textSecondary, accent, density
             ) { _, isChecked ->
                 GlassConfig.adaptiveChrome = isChecked

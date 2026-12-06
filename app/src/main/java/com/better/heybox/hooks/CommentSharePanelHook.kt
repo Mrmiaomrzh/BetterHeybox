@@ -13,12 +13,23 @@ import com.better.heybox.MainModule
 import com.better.heybox.ViewUtils
 import com.better.heybox.arrangePanelActions
 import com.better.heybox.uniquePanelActionIds
+import com.better.heybox.util.ScreenshotDecor
+import com.better.heybox.util.ScreenshotDecorResolver
 import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 class CommentSharePanelHook(private val module: MainModule) {
+
+    @Volatile
+    private var lastForwardShareUrl: String? = null
+
+    @Volatile
+    private var lastForwardContent: String? = null
+
+    @Volatile
+    private var lastForwardAt = 0L
 
     fun install(cl: ClassLoader) {
         var actions = false
@@ -167,6 +178,9 @@ class CommentSharePanelHook(private val module: MainModule) {
                 val context = chain.arg(0) as? Context
                 val commentForward = isCommentForward(forward, cl)
                 val recorded = recordedComment()
+                if (commentForward) {
+                    rememberForwardShare(forward)
+                }
                 module.logd(
                     Log.INFO, MainModule.TAG, "评论分享面板构建：forward="
                             + (forward?.javaClass?.name ?: "null")
@@ -420,6 +434,90 @@ class CommentSharePanelHook(private val module: MainModule) {
         }
     }
 
+    private fun rememberForwardShare(forward: Any?) {
+        if (forward == null) {
+            return
+        }
+        try {
+            val url = stringGetter(forward, "getShareUrl")
+            if (url.isEmpty()) {
+                return
+            }
+            lastForwardShareUrl = url
+            lastForwardContent = stringGetter(forward, "getContent")
+            lastForwardAt = android.os.SystemClock.uptimeMillis()
+            com.better.heybox.util.ShareLinkHolder.remember(normalizeShareUrl(url))
+            module.logd(Log.INFO, MainModule.TAG, "评论转发分享链接: " + url)
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "读取评论分享链接失败: " + t)
+        }
+    }
+
+    private fun commentDecor(activity: Activity?): ScreenshotDecor? {
+        val raw = lastForwardShareUrl ?: return null
+        if (android.os.SystemClock.uptimeMillis() - lastForwardAt > FORWARD_SHARE_TTL_MS) {
+            return null
+        }
+        val url = normalizeShareUrl(raw)
+        if (url.isEmpty()) {
+            return null
+        }
+        val body = (lastForwardContent ?: "")
+            .replace(Regex("\\[cube_[^\\]]*]"), "")
+            .replace(Regex("\\s+"), " ").trim()
+        val post = ScreenshotDecorResolver.resolvePost(activity)
+        var title = post?.title.orEmpty()
+        if (title.isEmpty()) {
+            title = if (body.isEmpty()) "小黑盒评论" else body
+        }
+        var subtitle = post?.subtitle.orEmpty()
+        if (subtitle.isEmpty()) {
+            subtitle = "来自小黑盒 · 评论"
+        }
+        module.logd(Log.INFO, MainModule.TAG, "评论截图二维码: " + url + " | " + title)
+        return ScreenshotDecor(url, title, subtitle)
+    }
+
+    private fun normalizeShareUrl(raw: String): String {
+        val url = raw.trim()
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            return url
+        }
+        val prefix = "#share_comment_["
+        val suffix = "]#"
+        if (!url.startsWith(prefix) || !url.endsWith(suffix)) {
+            return ""
+        }
+        val inner = url.substring(prefix.length, url.length - suffix.length)
+        val sep = inner.indexOf("]_[")
+        if (sep <= 0) {
+            return ""
+        }
+        val linkId = inner.substring(0, sep)
+        val commentId = inner.substring(sep + 3)
+        if (linkId.isEmpty() || commentId.isEmpty()) {
+            return ""
+        }
+        return "https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?link_id=" + linkId + "&comment_id=" + commentId
+    }
+
+    private fun stringGetter(target: Any, name: String): String {
+        var cls: Class<*>? = target.javaClass
+        var guard = 0
+        while (cls != null && guard++ < 12) {
+            try {
+                val method = cls.getDeclaredMethod(name)
+                method.isAccessible = true
+                return method.invoke(target)?.toString()?.trim().orEmpty()
+            } catch (ignored: NoSuchMethodException) {
+                cls = cls.superclass
+            } catch (ignored: Throwable) {
+                return ""
+            }
+        }
+        return ""
+    }
+
     private fun captureRecordedComment() {
         if (!module.isEnabled(App.KEY_SCREENSHOT_ENABLED, true)) {
             return
@@ -435,7 +533,9 @@ class CommentSharePanelHook(private val module: MainModule) {
         }
         val screenshotHook = ScreenshotCaptureHook.getInstance() ?: return
         module.logd(Log.INFO, MainModule.TAG, "评论分享面板截图目标命中")
-        screenshotHook.captureCommentDirectly(activity, comment, ScreenshotCaptureHook.SOURCE_COMMENT)
+        screenshotHook.captureCommentDirectly(
+            activity, comment, ScreenshotCaptureHook.SOURCE_COMMENT, commentDecor(activity)
+        )
     }
 
     private fun hookReplyHandlerCapture(cl: ClassLoader): Boolean {
@@ -677,6 +777,8 @@ class CommentSharePanelHook(private val module: MainModule) {
 
         private const val SCREENSHOT_ACTION_TAG = "CommentScreenshot"
         private const val SCREENSHOT_ACTION_LABEL = "截图此评论"
+
+        private const val FORWARD_SHARE_TTL_MS = 60_000L
         private const val REPLY_ACTION_TAG = "CommentReply"
         private const val REPLY_ACTION_LABEL = "回复"
         private const val REPLY_ICON_NAME = "bbs_sharebutton_edit_tie_46x46"

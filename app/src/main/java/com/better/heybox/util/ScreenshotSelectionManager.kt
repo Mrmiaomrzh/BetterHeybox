@@ -37,15 +37,24 @@ class ScreenshotSelectionManager private constructor() {
 
     private var activityRef: WeakReference<Activity?> = WeakReference(null)
     private var postBodyRef: WeakReference<View?> = WeakReference(null)
-    private var listener: Listener? = null
+    private val listeners: MutableList<Listener> =
+        java.util.concurrent.CopyOnWriteArrayList()
     private var active = false
     private var lastInvalidCount = 0
     private var downRawX = 0f
     private var downRawY = 0f
     private var moved = false
 
-    fun setListener(listener: Listener?) {
-        this.listener = listener
+    fun addListener(listener: Listener?) {
+        if (listener != null && !listeners.contains(listener)) {
+            listeners.add(listener)
+        }
+    }
+
+    fun removeListener(listener: Listener?) {
+        if (listener != null) {
+            listeners.remove(listener)
+        }
     }
 
     fun isActive(): Boolean = active
@@ -610,11 +619,15 @@ class ScreenshotSelectionManager private constructor() {
     }
 
     private fun notifyCount() {
-        listener?.onSelectionChanged(selected.size)
+        for (item in listeners) {
+            item.onSelectionChanged(selected.size)
+        }
     }
 
     private fun notifyMode(isActive: Boolean) {
-        listener?.onModeChanged(isActive)
+        for (item in listeners) {
+            item.onModeChanged(isActive)
+        }
     }
 
     private fun applyHighlight(view: View, highlight: Boolean) {

@@ -170,7 +170,22 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_IMAGE_CACHE_DIR = "image_cache_dir"
     const val KEY_COMMENT_AUTO_EXPAND = "comment_auto_expand"
     const val KEY_SCREENSHOT_SHARE_NO_SAVE = "screenshot_share_no_save"
+    const val KEY_SCREENSHOT_WATERMARK_TEXT = "screenshot_watermark_text"
+    const val KEY_SCREENSHOT_WATERMARK_LEFT = "screenshot_watermark_left"
+    const val KEY_SCREENSHOT_QRCODE = "screenshot_qrcode"
+    const val KEY_SHARE_CARD_DECOR = "share_card_decor"
+    const val KEY_SHARE_CARD_WATERMARK = "share_card_watermark"
+    const val KEY_SHARE_CARD_WATERMARK_TEXT = "share_card_watermark_text"
+    const val KEY_SHARE_CARD_QR_TITLE = "share_card_qr_title"
+    const val KEY_SHARE_CARD_QR_DESC = "share_card_qr_desc"
+    const val KEY_SHARE_CARD_HIDE_LEVEL = "share_card_hide_level"
+    const val KEY_SHARE_CARD_HIDE_TIME = "share_card_hide_time"
+    const val KEY_SHARE_CARD_HIDE_LIKE = "share_card_hide_like"
+    const val KEY_SHARE_CARD_HIDE_BADGE = "share_card_hide_badge"
+    const val KEY_SHARE_CARD_HIDE_AVATAR_FRAME = "share_card_hide_avatar_frame"
+    const val KEY_SHARE_CARD_SUB_MAIN_ONLY = "share_card_sub_main_only"
     const val KEY_IMAGE_SHARE_NO_SAVE = "image_share_no_save"
+    const val KEY_EXPRESSION_EXPORT = "expression_export"
 
     const val KEY_POST_NO_LEVEL = "post_filter_no_level"
     const val KEY_POST_KEYWORDS = "post_filter_keywords"
@@ -284,6 +299,16 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             m.put(KEY_SCREENSHOT_HIDE_TIMESTAMPS, false);
             m.put(KEY_SCREENSHOT_HIDE_ACTIONS, true);
             m.put(KEY_SCREENSHOT_ADD_WATERMARK, false);
+            m.put(KEY_SCREENSHOT_WATERMARK_LEFT, false);
+            m.put(KEY_SCREENSHOT_QRCODE, false);
+            m.put(KEY_SHARE_CARD_DECOR, false);
+            m.put(KEY_SHARE_CARD_WATERMARK, false);
+            m.put(KEY_SHARE_CARD_HIDE_LEVEL, false);
+            m.put(KEY_SHARE_CARD_HIDE_TIME, false);
+            m.put(KEY_SHARE_CARD_HIDE_LIKE, false);
+            m.put(KEY_SHARE_CARD_HIDE_BADGE, false);
+            m.put(KEY_SHARE_CARD_HIDE_AVATAR_FRAME, false);
+            m.put(KEY_SHARE_CARD_SUB_MAIN_ONLY, false);
             m.put(KEY_SCREENSHOT_HIDE_IRRELEVANT, true);
             m.put(KEY_SCREENSHOT_HIDE_CLOSE, true);
             m.put(KEY_SCREENSHOT_HIDE_FOLLOW, true);
@@ -350,6 +375,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             m.put(KEY_COMMENT_AUTO_EXPAND, false);
             m.put(KEY_SCREENSHOT_SHARE_NO_SAVE, true);
             m.put(KEY_IMAGE_SHARE_NO_SAVE, true);
+            m.put(KEY_EXPRESSION_EXPORT, true);
             return m
         }
 

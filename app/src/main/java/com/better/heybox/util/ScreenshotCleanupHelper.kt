@@ -42,6 +42,137 @@ class ScreenshotCleanupHelper {
         hidden.clear()
     }
 
+    fun hideShareCardExtras(
+        root: View?, level: Boolean, time: Boolean, like: Boolean,
+        badges: Boolean, avatarFrame: Boolean
+    ): Int {
+        if (root == null || (!level && !time && !like && !badges && !avatarFrame)) {
+            return 0
+        }
+        var count = 0
+        val queue = ArrayDeque<View>()
+        val depths = ArrayDeque<Int>()
+        queue.add(root)
+        depths.add(0)
+        var visited = 0
+        while (!queue.isEmpty() && visited++ < MAX_NODES) {
+            val current: View = queue.poll() ?: break
+            val depth = depths.poll() ?: 0
+            if (current !== root && current.visibility != View.GONE) {
+                val hit = (level && isLevelBadge(current)) ||
+                        (time && isTimeLabel(current)) ||
+                        (like && isLikeWidget(current)) ||
+                        (badges && isBadge(current)) ||
+                        (avatarFrame && isAvatarFrame(current))
+                if (hit) {
+                    hidden[current] = current.visibility
+                    current.visibility = View.GONE
+                    count++
+                    continue
+                }
+            }
+            if (depth < MAX_DEPTH && current is ViewGroup) {
+                val group = current
+                val childCount = group.childCount
+                for (i in 0 until childCount) {
+                    queue.add(group.getChildAt(i))
+                    depths.add(depth + 1)
+                }
+            }
+        }
+        return count
+    }
+
+    private fun isLevelBadge(view: View): Boolean {
+        val name = idName(view)
+        return name == "bbs_user_level" || name == "bbs_medal" ||
+                name == "tv_user_level" || name == "tv_level" ||
+                name == "iv_user_level" || name == "tv_level_tag"
+    }
+
+    private fun isTimeLabel(view: View): Boolean {
+        val name = idName(view)
+        if (name == "tv_time" || name == "tv_comment_time" || name == "tv_publish_time") {
+            return true
+        }
+        if (view !is TextView) {
+            return false
+        }
+        val text = textOf(view)
+        if (text.isEmpty() || text.length > 24) {
+            return false
+        }
+        if (!text.contains("前") && !text.contains("昨天") && !text.contains("今天") &&
+            !text.contains("刚刚") && !text.contains("月")
+        ) {
+            return false
+        }
+        return text.contains("·") || text.contains("前") || text.contains("昨天")
+    }
+
+    private fun isBadge(view: View): Boolean {
+        val name = idName(view)
+        if (name == "bbs_medal" || name.contains("medal") ||
+            name.startsWith("tv_badge") || name.startsWith("iv_badge")
+        ) {
+            return true
+        }
+        if (view !is TextView) {
+            return false
+        }
+        val text = textOf(view)
+        return text.isNotEmpty() && text.length <= 4 && BADGE_TEXTS.contains(text)
+    }
+
+    private fun isAvatarFrame(view: View): Boolean {
+        val name = idName(view)
+        if (name.contains("avatar_frame") || name.contains("avartar_frame") ||
+            name.contains("head_frame") || name.contains("avatar_decor") ||
+            name.contains("avatar_border")
+        ) {
+            return true
+        }
+        val parent = view.parent as? ViewGroup ?: return false
+        val parentName = idName(parent)
+        if (parentName != "bbs_avartar" && parentName != "bbs_avatar") {
+            return false
+        }
+        if (parent.childCount < 2) {
+            return false
+        }
+        var maxArea = 0
+        var maxChild: View? = null
+        for (i in 0 until parent.childCount) {
+            val child = parent.getChildAt(i)
+            if (child.visibility == View.GONE) {
+                continue
+            }
+            val area = child.width * child.height
+            if (area > maxArea) {
+                maxArea = area
+                maxChild = child
+            }
+        }
+        return maxChild === view
+    }
+
+    private fun isLikeWidget(view: View): Boolean {
+        val name = idName(view)
+        if (name == "tv_like" || name == "tv_like_count" || name == "iv_like" ||
+            name == "vg_like" || name == "bbs_like_button" || name == "ll_like"
+        ) {
+            return true
+        }
+        var type: Class<*>? = view.javaClass
+        while (type != null && type !== View::class.java) {
+            if ("BBSLinkListLikeComment" == type.simpleName) {
+                return true
+            }
+            type = type.superclass
+        }
+        return false
+    }
+
     private fun hideMatching(
         root: View, targets: Set<Int>, actions: Boolean,
         likeCount: Boolean, irrelevant: Boolean, imageCount: Boolean,
@@ -520,6 +651,10 @@ class ScreenshotCleanupHelper {
 
         private const val MAX_DEPTH = 40
         private const val MAX_NODES = 5000
+
+        private val BADGE_TEXTS = arrayOf(
+            "作者", "首评", "楼主", "置顶", "精华", "热评", "神评", "官方", "小编", "版主"
+        )
 
         private val IRRELEVANT_HINTS = arrayOf(
             "相关", "搜索", "推荐", "都在", "猜你", "大家还", "相似", "话题", "合集", "活动"

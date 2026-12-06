@@ -87,6 +87,7 @@ dependencies {
 
     implementation(libs.dexkit)
     implementation("com.github.QWEA0:liquidglass:90f4ea28e3")
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(libs.junit)
 }

@@ -9,11 +9,9 @@ import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.Toast
 import java.lang.reflect.Method
 
 object BottomToastLifter {
@@ -33,8 +31,6 @@ object BottomToastLifter {
                 Log.WARN, "toast lifter: no addView hook point available"
             )
         }
-        armDiagProbes()
-        armInflateProbe()
     }
 
     private fun arm(className: String, setView: Boolean): Boolean {
@@ -322,141 +318,6 @@ object BottomToastLifter {
             hops++
         }
         return null
-    }
-
-    private fun armDiagProbes() {
-        try {
-            val show = Class.forName("android.widget.Toast").getMethod("show")
-            LiquidGlassHookBridge.hookExecutable(show) { chain ->
-                val result = chain.proceed()
-                try {
-                    val thiz = chain.instanceOrNull
-                    if (thiz is Toast) {
-                        val v = thiz.getView()
-                        LiquidGlassLog.log(
-                            Log.INFO,
-                            "toast shown: " +
-                                    (if (v == null) "text" else v.javaClass.name)
-                        )
-                    }
-                } catch (ignored: Throwable) {
-                }
-                result
-            }
-        } catch (ignored: Throwable) {
-        }
-        try {
-            val ntf = Class.forName(NOTIFICATION_VIEW)
-            for (c in ntf.getDeclaredConstructors()) {
-                val ps = c.getParameterTypes()
-                if (ps.size == 3 && ps[0] == Context::class.java) {
-                    LiquidGlassHookBridge.hookExecutable(c) { chain ->
-                        chain.proceed()
-                        try {
-                            LiquidGlassLog.log(
-                                Log.INFO, "in-app notification created"
-                            )
-                        } catch (ignored: Throwable) {
-                        }
-                        null
-                    }
-                    break
-                }
-            }
-        } catch (ignored: Throwable) {
-        }
-    }
-
-    @Volatile
-    private var sToastLayoutId1: Int = 0
-
-    @Volatile
-    private var sToastLayoutId2: Int = 0
-
-    @Volatile
-    private var sResolveAttempts: Int = 0
-    private val TOAST_LAYOUTS: Array<String> = arrayOf(
-        "layout_toast_click_bottom_hint", "toast_bottom_hint"
-    )
-
-    private fun armInflateProbe() {
-        try {
-            val inflate = LayoutInflater::class.java.getMethod(
-                "inflate",
-                Int::class.javaPrimitiveType,
-                ViewGroup::class.java,
-                Boolean::class.javaPrimitiveType
-            )
-            LiquidGlassHookBridge.hookExecutable(inflate) { chain ->
-                try {
-                    val resId = chain.arg(0) as Int
-                    if (sToastLayoutId1 == 0 && sToastLayoutId2 == 0
-                        && sResolveAttempts < 5
-                    ) {
-                        resolveToastLayoutIds(chain.instanceOrNull)
-                    }
-                    if (resId != 0
-                        && (resId == sToastLayoutId1
-                        || resId == sToastLayoutId2)
-                    ) {
-                        val result = chain.proceed()
-                        try {
-                            watchInflatedToast(result)
-                        } catch (ignored: Throwable) {
-                        }
-                        return@hookExecutable result
-                    }
-                } catch (ignored: Throwable) {
-                }
-                chain.proceed()
-            }
-        } catch (ignored: Throwable) {
-        }
-    }
-
-    private fun resolveToastLayoutIds(inflaterObj: Any?) {
-        sResolveAttempts++
-        try {
-            if (inflaterObj !is LayoutInflater) {
-                return
-            }
-            val ctx = inflaterObj.getContext()
-            if (ctx == null) {
-                return
-            }
-            for (name in TOAST_LAYOUTS) {
-                val id = ctx.getResources().getIdentifier(
-                    name, "layout", ctx.getPackageName()
-                )
-                if (id != 0 && sToastLayoutId1 == 0) {
-                    sToastLayoutId1 = id
-                } else if (id != 0 && id != sToastLayoutId1 && sToastLayoutId2 == 0) {
-                    sToastLayoutId2 = id
-                }
-            }
-        } catch (ignored: Throwable) {
-        }
-    }
-
-    private fun watchInflatedToast(viewObj: Any?) {
-        if (viewObj !is View) {
-            return
-        }
-        val view: View = viewObj
-        view.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
-            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int,
-                                         ol: Int, ot: Int, or2: Int, ob: Int) {
-                try {
-                    if (v.getVisibility() == View.VISIBLE
-                        && v.isAttachedToWindow()
-                        && v.getWidth() > 0 && v.getHeight() > 0
-                    ) {
-                        liftInWindow(v)
-                    }
-                } catch (ignored: Throwable) {
-                }
-            }
-        })
     }
 
     private fun liftInWindow(container: View) {

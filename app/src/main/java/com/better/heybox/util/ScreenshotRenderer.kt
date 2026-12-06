@@ -6,7 +6,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Picture
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -21,12 +23,16 @@ import java.util.ArrayDeque
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
+import kotlin.math.sqrt
 
 object ScreenshotRenderer {
 
     private const val GAP_DP = 10
     private const val PADDING_DP = 10
     private const val MAX_OUTPUT_HEIGHT = 20000
+    private const val MAX_UNIT_PIXELS = 20_000_000L
+    private const val TILE_HEIGHT = 2048
     private const val EXPAND_NODES = 600
     private const val SCROLL_SETTLE_MS = 300
     private const val SETTLE_EXTRA_MS = 140
@@ -254,17 +260,54 @@ object ScreenshotRenderer {
                 }
             }
 
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(bgColor)
-            unit.draw(canvas)
-            if (ScreenshotSelectionManager.DEBUG) {
-                ScreenshotLog.i("截图诊断 单元绘制 " + unit.javaClass.simpleName
-                            + " 原 h=" + originalHeight + " measured=" + measured
-                            + " -> 位图 " + width + "x" + height
-                )
+            var lastOom: OutOfMemoryError? = null
+            var full: Bitmap? = null
+            try {
+                full = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(full)
+                canvas.drawColor(bgColor)
+                drawUnitTiled(unit, canvas, width, height)
+                if (ScreenshotSelectionManager.DEBUG) {
+                    ScreenshotLog.i("截图诊断 单元绘制 " + unit.javaClass.simpleName
+                                + " 原 h=" + originalHeight + " measured=" + measured
+                                + " -> 位图 " + width + "x" + height
+                                + " 分块=" + TILE_HEIGHT + "px 无损"
+                    )
+                }
+                return full
+            } catch (oom: OutOfMemoryError) {
+                try {
+                    full?.recycle()
+                } catch (ignored: Throwable) {
+                }
+                lastOom = oom
             }
-            return bitmap
+
+            val pixels = width.toLong() * height.toLong()
+            var scale = if (pixels > MAX_UNIT_PIXELS) {
+                sqrt(MAX_UNIT_PIXELS.toDouble() / pixels.toDouble()).toFloat().coerceIn(0.05f, 1f)
+            } else {
+                0.75f
+            }
+            while (scale >= 0.05f) {
+                try {
+                    val outWidth = max(1, round(width * scale).toInt())
+                    val outHeight = max(1, round(height * scale).toInt())
+                    val bitmap = Bitmap.createBitmap(
+                        outWidth, outHeight, Bitmap.Config.ARGB_8888
+                    )
+                    val canvas = Canvas(bitmap)
+                    canvas.drawColor(bgColor)
+                    canvas.scale(scale, scale)
+                    unit.draw(canvas)
+                    ScreenshotLog.i("截图诊断 单元绘制内存不足，降级绘制 scale=" + scale)
+                    return bitmap
+                } catch (oom: OutOfMemoryError) {
+                    lastOom = oom
+                    scale *= 0.5f
+                }
+            }
+            throw lastOom
         } catch (error: OutOfMemoryError) {
             throw error
         } catch (ignored: Throwable) {
@@ -275,6 +318,36 @@ object ScreenshotRenderer {
                 unit.requestLayout()
             } catch (ignored: Throwable) {
             }
+        }
+    }
+
+    private fun drawUnitTiled(unit: View, canvas: Canvas, width: Int, height: Int) {
+        if (height <= TILE_HEIGHT) {
+            unit.draw(canvas)
+            return
+        }
+        val picture = try {
+            val recorded = Picture()
+            val recorder = recorded.beginRecording(width, height)
+            unit.draw(recorder)
+            recorded.endRecording()
+            recorded
+        } catch (ignored: Throwable) {
+            null
+        }
+        if (picture == null) {
+            unit.draw(canvas)
+            return
+        }
+        var top = 0
+        while (top < height) {
+            val bottom = min(height, top + TILE_HEIGHT)
+            val save = canvas.save()
+            canvas.clipRect(0, top, width, bottom)
+            canvas.translate(0f, -top.toFloat())
+            canvas.drawPicture(picture)
+            canvas.restoreToCount(save)
+            top = bottom
         }
     }
 
@@ -1032,6 +1105,17 @@ object ScreenshotRenderer {
         }
     }
 
+    private fun drawBitmapTiled(canvas: Canvas, bitmap: Bitmap, left: Float, top: Float) {
+        var y = 0
+        while (y < bitmap.height) {
+            val bottom = min(bitmap.height, y + TILE_HEIGHT)
+            val src = Rect(0, y, bitmap.width, bottom)
+            val dst = RectF(left, top + y, left + bitmap.width, top + bottom)
+            canvas.drawBitmap(bitmap, src, dst, null)
+            y = bottom
+        }
+    }
+
     @JvmStatic
     fun composeVertical(context: Context, parts: List<Bitmap>?, bgColor: Int): Bitmap? {
         if (parts == null || parts.isEmpty()) {
@@ -1056,32 +1140,44 @@ object ScreenshotRenderer {
             return null
         }
 
-        var outWidth = contentWidth + padding * 2
-        var outHeight = contentHeight + padding * 2
+        val baseWidth = contentWidth + padding * 2
+        val baseHeight = contentHeight + padding * 2
 
-        var scale = 1f
-        if (outHeight > MAX_OUTPUT_HEIGHT) {
-            scale = MAX_OUTPUT_HEIGHT / outHeight.toFloat()
-            outWidth = max(1, (outWidth * scale).toInt())
-            outHeight = MAX_OUTPUT_HEIGHT
-        }
+        var fit = 1f
+        var lastOom: OutOfMemoryError? = null
+        while (fit >= 0.05f) {
+            val outWidth = max(1, (baseWidth * fit).toInt())
+            val outHeight = max(1, (baseHeight * fit).toInt())
+            try {
+                val output = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(output)
+                canvas.drawColor(bgColor)
+                canvas.save()
+                if (fit < 1f) {
+                    canvas.scale(fit, fit)
+                }
 
-        val output = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        canvas.drawColor(bgColor)
-        canvas.save()
-        canvas.scale(scale, scale)
-
-        var y = padding
-        for (part in parts) {
-            if (part.isRecycled) {
-                continue
+                var y = padding
+                for (part in parts) {
+                    if (part.isRecycled) {
+                        continue
+                    }
+                    val x = padding + (contentWidth - part.width) / 2f
+                    drawBitmapTiled(canvas, part, x, y.toFloat())
+                    y += part.height + gap
+                }
+                canvas.restore()
+                if (fit < 1f) {
+                    ScreenshotLog.i("截图诊断 合成内存不足，降级拼接 scale=" + fit)
+                }
+                return output
+            } catch (oom: OutOfMemoryError) {
+                lastOom = oom
+                fit *= 0.75f
             }
-            val x = padding + (contentWidth - part.width) / 2f
-            canvas.drawBitmap(part, x, y.toFloat(), null)
-            y += part.height + gap
         }
-        canvas.restore()
-        return output
+        ScreenshotLog.i("截图诊断 合成失败，已放弃：" + baseWidth + "x" + baseHeight
+                    + " oom=" + (lastOom?.message ?: "none"))
+        return null
     }
 }

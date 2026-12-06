@@ -690,7 +690,7 @@ object LiquidGlassInstaller {
             sRadioBarRef = WeakReference(bar)
             sContentViewRef = WeakReference(content)
             sCenterRefStatic = null
-            val tabBar = LiquidGlassTabBar(activity, null, 0)
+            val tabBar = ThemeAwareGlassTabBar(activity)
             sTabBarRef = WeakReference(tabBar)
             resetWidthAnimState()
             sBuildSig = ""
@@ -741,7 +741,7 @@ object LiquidGlassInstaller {
             }
             installRepeatClickRefresh(tabBar)
 
-            val darkSeed = isSystemNight(activity)
+            val darkSeed = isAppNight(activity)
             sChromeLight = !darkSeed
             applyTabBarOverLight(tabBar, darkSeed)
 
@@ -825,17 +825,14 @@ object LiquidGlassInstaller {
         val meter = BackdropMeterBridge(tabBar,
             meter@{ luma ->
                 try {
-                    if (!GlassConfig.adaptiveChrome) {
-                        val uiDark = (tabBar.getResources()
-                            .getConfiguration().uiMode and
-                                Configuration.UI_MODE_NIGHT_MASK) ==
-                                Configuration.UI_MODE_NIGHT_YES
-                        if (sChromeLight != !uiDark || sChromeForced) {
+                    val act = tabBar.context as? Activity
+                    if (GlassConfig.adaptiveChrome && act != null) {
+                        val appDark = isAppNight(act)
+                        if (sChromeLight != !appDark || sChromeForced) {
                             sChromeForced = true
-                            sChromeLight = !uiDark
-                            val d = uiDark
+                            sChromeLight = !appDark
                             tabBar.post {
-                                applyTabBarOverLight(tabBar, d)
+                                applyTabBarOverLight(tabBar, appDark)
                             }
                         }
                         return@meter
@@ -2596,6 +2593,8 @@ object LiquidGlassInstaller {
     }
 
     private fun applyTabBarOverLight(tabBar: LiquidGlassTabBar, darkBar: Boolean) {
+        (tabBar as? ThemeAwareGlassTabBar)?.setFollowAppDark(
+            GlassConfig.adaptiveChrome, darkBar)
         val selectedColor = if (darkBar) 0xFFFFFFFF.toInt() else 0xE6000000.toInt()
         val normalColor = if (darkBar) 0xB8FFFFFF.toInt() else 0x8C000000.toInt()
         var applied = 0
@@ -2650,10 +2649,25 @@ object LiquidGlassInstaller {
             "chrome theme applied: dark=" + darkBar + " targets=" + applied)
     }
 
-    private fun isSystemNight(activity: Activity): Boolean {
-        val mode = activity.getResources().getConfiguration().uiMode and
-                Configuration.UI_MODE_NIGHT_MASK
-        return mode == Configuration.UI_MODE_NIGHT_YES
+    private fun isAppNight(activity: Activity): Boolean {
+        return try {
+            val tv = android.util.TypedValue()
+            if (activity.theme.resolveAttribute(
+                    android.R.attr.isLightTheme, tv, true)) {
+                return tv.data == 0
+            }
+            val mode = activity.getResources().getConfiguration().uiMode and
+                    Configuration.UI_MODE_NIGHT_MASK
+            mode == Configuration.UI_MODE_NIGHT_YES
+        } catch (ignored: Throwable) {
+            try {
+                val mode = activity.getResources().getConfiguration().uiMode and
+                        Configuration.UI_MODE_NIGHT_MASK
+                mode == Configuration.UI_MODE_NIGHT_YES
+            } catch (t: Throwable) {
+                false
+            }
+        }
     }
 
     private fun insertCenterGap(context: Context, tabBar: ViewGroup) {

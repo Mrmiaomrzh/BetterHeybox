@@ -19,6 +19,7 @@ import com.better.heybox.hooks.CommentFilterHook
 import com.better.heybox.hooks.CommentImageSaveHook
 import com.better.heybox.hooks.CommentSharePanelHook
 import com.better.heybox.hooks.DailyTaskHook
+import com.better.heybox.hooks.ExpressionPackExportHook
 import com.better.heybox.hooks.FakeUsageAccessHook
 import com.better.heybox.hooks.FavourAutoCleanHook
 import com.better.heybox.hooks.FeedBannerHook
@@ -41,6 +42,7 @@ import com.better.heybox.hooks.ScreenshotCaptureHook
 import com.better.heybox.hooks.SearchContextTracker
 import com.better.heybox.hooks.SearchPageCleanHook
 import com.better.heybox.hooks.SettingsEntryHook
+import com.better.heybox.hooks.ShareCardDecorHook
 import com.better.heybox.hooks.ShareLinkPurifyHook
 import com.better.heybox.hooks.SingleColumnFeedHook
 import com.better.heybox.hooks.SubCommentExpandHook
@@ -344,6 +346,15 @@ class MainModule private constructor(private val param: PackageParam) {
             App.KEY_WEBVIEW_DEVTOOLS)
         registerHook("截图捕获", ScreenshotCaptureHook(this)::install, cl,
             App.KEY_SCREENSHOT_ENABLED, App.KEY_SCREENSHOT_SHARE_NO_SAVE)
+        registerHook("分享卡美化", ShareCardDecorHook(this)::install, cl,
+            App.KEY_SHARE_CARD_DECOR, App.KEY_SHARE_CARD_WATERMARK,
+            App.KEY_SHARE_CARD_WATERMARK_TEXT,
+            App.KEY_SHARE_CARD_QR_TITLE, App.KEY_SHARE_CARD_QR_DESC,
+            App.KEY_SHARE_CARD_HIDE_LEVEL, App.KEY_SHARE_CARD_HIDE_TIME,
+            App.KEY_SHARE_CARD_HIDE_LIKE, App.KEY_SHARE_CARD_HIDE_BADGE,
+            App.KEY_SHARE_CARD_HIDE_AVATAR_FRAME, App.KEY_SHARE_CARD_SUB_MAIN_ONLY)
+        registerHook("表情包导出", ExpressionPackExportHook(this)::install, cl,
+            App.KEY_EXPRESSION_EXPORT)
         registerHook("目标提示", TargetHintHook(this)::install, cl)
         registerHook("每日任务", HookInstaller { ignored ->
             dailyTaskHook = DailyTaskHook(this).also { it.install(ignored) }
@@ -377,8 +388,17 @@ class MainModule private constructor(private val param: PackageParam) {
             return
         }
         try {
-            WatchHook(this).install(loader)
-            logd(Log.INFO, TAG, "推送进程：仅安装动态推送 Hook")
+            if (!com.better.heybox.watch.WatchConfig.load(this).hasTargets()) {
+                logd(Log.INFO, TAG, "推送进程：动态推送未配置关注/关键词/话题，跳过 Hook")
+                return
+            }
+        } catch (t: Throwable) {
+            logd(Log.WARN, TAG, "推送进程：读取动态推送配置失败，跳过 Hook", t)
+            return
+        }
+        try {
+            WatchHook(this).installPush(loader)
+            logd(Log.INFO, TAG, "推送进程：仅安装动态推送轻量 Hook（推送到达 + 网络栈）")
         } catch (t: Throwable) {
             logd(Log.WARN, TAG, "推送进程：动态推送 Hook 安装失败", t)
         }

@@ -31,9 +31,11 @@ internal class LiquidGlassHostLayout(
 
     companion object {
         private const val SAMPLE_SCALE_LEGACY = 0.4f
+        private const val SAMPLE_SCALE_AGSL = 0.3f
         private const val BLUR_RADIUS_LEGACY = 3
         private const val SATURATION_BOOST = 1.08f
-        private const val MIN_CAPTURE_INTERVAL_MS = 100L
+        private const val MIN_CAPTURE_INTERVAL_MS = 200L
+        private const val SCROLL_SETTLE_MS = 180L
 
         @JvmField
         val GLASS_TAG: Any = Any()
@@ -60,6 +62,17 @@ internal class LiquidGlassHostLayout(
     private var mLastCaptureAt = 0L
 
     private var mPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var mScrollListener: ViewTreeObserver.OnScrollChangedListener? = null
+
+    private val mMainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var mScrolling: Boolean = false
+    private val mScrollStop = Runnable {
+        mScrolling = false
+        if (!mCapturing && isAttachedToWindow() && getVisibility() == View.VISIBLE) {
+            mLastCaptureAt = 0L
+            capture()
+        }
+    }
 
     init {
         setTag(GLASS_TAG)
@@ -126,6 +139,13 @@ internal class LiquidGlassHostLayout(
         }
         mPreDrawListener = listener
         mSampleRoot.getViewTreeObserver().addOnPreDrawListener(listener)
+        val scrollListener = ViewTreeObserver.OnScrollChangedListener {
+            mScrolling = true
+            mMainHandler.removeCallbacks(mScrollStop)
+            mMainHandler.postDelayed(mScrollStop, SCROLL_SETTLE_MS)
+        }
+        mScrollListener = scrollListener
+        mSampleRoot.getViewTreeObserver().addOnScrollChangedListener(scrollListener)
         mLastCaptureAt = 0L
         invalidate()
         playRevealAnimation()
@@ -137,6 +157,13 @@ internal class LiquidGlassHostLayout(
             mSampleRoot.getViewTreeObserver().removeOnPreDrawListener(listener)
             mPreDrawListener = null
         }
+        val scrollListener = mScrollListener
+        if (scrollListener != null) {
+            mSampleRoot.getViewTreeObserver().removeOnScrollChangedListener(scrollListener)
+            mScrollListener = null
+        }
+        mMainHandler.removeCallbacks(mScrollStop)
+        mScrolling = false
     }
 
     override fun onDetachedFromWindow() {
@@ -159,12 +186,12 @@ internal class LiquidGlassHostLayout(
     }
 
     private fun sampleScale(): Float {
-        return if (mUseAgsl) 1.0f else SAMPLE_SCALE_LEGACY
+        return if (mUseAgsl) SAMPLE_SCALE_AGSL else SAMPLE_SCALE_LEGACY
     }
 
     private fun capture() {
         try {
-            if (mExternalRenderer) {
+            if (mExternalRenderer || mScrolling) {
                 return
             }
             val now = android.os.SystemClock.uptimeMillis()

@@ -15,12 +15,16 @@ import android.provider.MediaStore
 import android.util.TypedValue
 import com.better.heybox.App
 import com.better.heybox.HeyboxPrefs
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 
 object ScreenshotExporter {
 
+    private const val TILE_HEIGHT = 2048
     private const val FOLDER_NAME = "Heybox"
     private const val FILE_PREFIX = "heybox_screenshot_"
     private const val MIME_TYPE = "image/png"
@@ -35,10 +39,17 @@ object ScreenshotExporter {
 
     @JvmStatic
     fun saveScreenshot(screenshot: Bitmap?, context: Context?): Uri? {
+        return saveScreenshot(screenshot, context, null)
+    }
+
+    @JvmStatic
+    fun saveScreenshot(
+        screenshot: Bitmap?, context: Context?, decor: ScreenshotDecor?
+    ): Uri? {
         if (screenshot == null || context == null || screenshot.isRecycled) {
             return null
         }
-        return exportWithWatermark(screenshot, context) { bitmap ->
+        return exportWithDecor(screenshot, context, decor) { bitmap ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 saveToMediaStore(bitmap, context)
             } else {
@@ -49,32 +60,169 @@ object ScreenshotExporter {
 
     @JvmStatic
     fun prepareShareScreenshot(screenshot: Bitmap?, context: Context?): Uri? {
+        return prepareShareScreenshot(screenshot, context, null)
+    }
+
+    @JvmStatic
+    fun prepareShareScreenshot(
+        screenshot: Bitmap?, context: Context?, decor: ScreenshotDecor?
+    ): Uri? {
         if (screenshot == null || context == null || screenshot.isRecycled) {
             return null
         }
-        return exportWithWatermark(screenshot, context) { bitmap -> writeShareFile(bitmap, context) }
+        return exportWithDecor(screenshot, context, decor) { bitmap ->
+            writeShareFile(bitmap, context)
+        }
     }
 
-    private fun exportWithWatermark(
+    private fun exportWithDecor(
         screenshot: Bitmap,
         context: Context,
+        decor: ScreenshotDecor?,
         sink: BitmapSink
     ): Uri? {
-        var finalBitmap = screenshot
-        var watermarked = false
+        var current = screenshot
+        val owned = ArrayList<Bitmap>(2)
         try {
-            if (HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_ADD_WATERMARK, false)) {
-                finalBitmap = addWatermark(screenshot, context)
-                watermarked = finalBitmap !== screenshot
+            if (decor != null && decor.shareUrl.isNotEmpty()
+                && HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_QRCODE, false)
+            ) {
+                val withFooter = addShareFooter(current, context, decor)
+                if (withFooter !== current) {
+                    owned.add(withFooter)
+                    current = withFooter
+                }
             }
-            return sink.write(finalBitmap)
+            if (HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_ADD_WATERMARK, false)) {
+                val withMark = addWatermark(current, context)
+                if (withMark !== current) {
+                    owned.add(withMark)
+                    current = withMark
+                }
+            }
+            return sink.write(current)
         } catch (ignored: Throwable) {
             return null
         } finally {
-            if (watermarked && !finalBitmap.isRecycled) {
-                finalBitmap.recycle()
+            for (bitmap in owned) {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
             }
         }
+    }
+
+    fun appendShareFooter(source: Bitmap, context: Context, decor: ScreenshotDecor): Bitmap {
+        return addShareFooter(source, context, decor)
+    }
+
+    private fun drawBitmapTiled(canvas: Canvas, bitmap: Bitmap, left: Float, top: Float) {
+        var y = 0
+        while (y < bitmap.height) {
+            val bottom = minOf(bitmap.height, y + TILE_HEIGHT)
+            val src = android.graphics.Rect(0, y, bitmap.width, bottom)
+            val dst = android.graphics.RectF(left, top + y, left + bitmap.width, top + bottom)
+            canvas.drawBitmap(bitmap, src, dst, null)
+            y = bottom
+        }
+    }
+
+    private fun addShareFooter(
+        source: Bitmap, context: Context, decor: ScreenshotDecor
+    ): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val pad = (12f * density).toInt().coerceAtLeast(12)
+        val qrSize = (72f * density).toInt().coerceAtLeast(144)
+        val footerHeight = qrSize + pad * 2
+        val width = source.width
+        val config = source.config ?: Bitmap.Config.ARGB_8888
+        val output = Bitmap.createBitmap(width, source.height + footerHeight, config)
+        val canvas = Canvas(output)
+        drawBitmapTiled(canvas, source, 0f, 0f)
+        drawFooterBand(canvas, context, decor, source.height, footerHeight)
+        return output
+    }
+
+    fun paintShareFooterBand(
+        target: Bitmap, context: Context, decor: ScreenshotDecor, top: Int, bandHeight: Int
+    ) {
+        if (target.isRecycled || bandHeight <= 0) {
+            return
+        }
+        val safeTop = top.coerceIn(0, target.height - 1)
+        val safeHeight = bandHeight.coerceAtMost(target.height - safeTop)
+        drawFooterBand(Canvas(target), context, decor, safeTop, safeHeight)
+    }
+
+    private fun drawFooterBand(
+        canvas: Canvas, context: Context, decor: ScreenshotDecor, topPx: Int, bandHeight: Int
+    ) {
+        val density = context.resources.displayMetrics.density
+        val width = canvas.width
+        val pad = (12f * density).toInt().coerceAtLeast(12)
+        val qrSize = minOf(
+            (72f * density).toInt().coerceAtLeast(144),
+            (bandHeight - pad * 2).coerceAtLeast(pad)
+        )
+        val top = topPx.toFloat()
+        val bottom = (topPx + bandHeight).toFloat()
+        canvas.drawRect(0f, top, width.toFloat(), bottom, Paint().apply { color = Color.WHITE })
+        canvas.drawRect(
+            0f, top, width.toFloat(), top + maxOf(1f, density),
+            Paint().apply { color = Color.argb(24, 0, 0, 0) }
+        )
+
+        val qr = try {
+            encodeQr(decor.shareUrl, qrSize)
+        } catch (ignored: Throwable) {
+            null
+        }
+        if (qr != null) {
+            canvas.drawBitmap(qr, pad.toFloat(), top + pad, null)
+            qr.recycle()
+        }
+
+        val textLeft = (if (qr != null) pad + qrSize + pad else pad).toFloat()
+        val textRight = width - pad
+        val maxWidth = (textRight - textLeft).coerceAtLeast(1f)
+
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(24, 24, 24)
+            textSize = 14f * density
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(140, 140, 140)
+            textSize = 11f * density
+        }
+
+        val title = EmojiTextRenderer.ellipsize(
+            EmojiTextRenderer.pieces(context, decor.title), titlePaint, maxWidth
+        )
+        val subtitle = EmojiTextRenderer.ellipsize(
+            EmojiTextRenderer.pieces(context, decor.subtitle), subPaint, maxWidth
+        )
+        val titleY = top + pad + titlePaint.textSize + density * 6f
+        val subY = titleY + subPaint.textSize + density * 8f
+        EmojiTextRenderer.draw(canvas, title, textLeft, titleY, titlePaint)
+        EmojiTextRenderer.draw(canvas, subtitle, textLeft, subY, subPaint)
+    }
+
+    private fun encodeQr(content: String, size: Int): Bitmap? {
+        val hints = HashMap<EncodeHintType, Any>()
+        hints[EncodeHintType.MARGIN] = 1
+        hints[EncodeHintType.CHARACTER_SET] = "UTF-8"
+        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints)
+        val pixels = IntArray(size * size)
+        for (y in 0 until size) {
+            val offset = y * size
+            for (x in 0 until size) {
+                pixels[offset + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+            }
+        }
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+        return bitmap
     }
 
     @Throws(Exception::class)
@@ -208,7 +356,7 @@ object ScreenshotExporter {
             val config = source.config ?: Bitmap.Config.ARGB_8888
             val watermarked = Bitmap.createBitmap(source.width, source.height, config)
             val canvas = Canvas(watermarked)
-            canvas.drawBitmap(source, 0f, 0f, null)
+            drawBitmapTiled(canvas, source, 0f, 0f)
 
             val density = context.resources.displayMetrics.density
             var textSize = TypedValue.applyDimension(
@@ -223,11 +371,13 @@ object ScreenshotExporter {
             paint.textSize = textSize
             paint.setShadowLayer(maxOf(1f, density), 0f, 0f, Color.argb(60, 255, 255, 255))
 
-            val watermark = "BetterHeybox"
+            val custom = (HeyboxPrefs.getString(App.KEY_SCREENSHOT_WATERMARK_TEXT, "") ?: "").trim()
+            val watermark = if (custom.isEmpty()) "BetterHeybox" else custom
             val textWidth = paint.measureText(watermark)
             val margin = 8f * density
-            val x = maxOf(margin, canvas.width - textWidth - margin)
-            val y = canvas.height - margin
+            val left = HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_WATERMARK_LEFT, false)
+            val x = if (left) margin else maxOf(margin, canvas.width - textWidth - margin)
+            val y = canvas.height - maxOf(margin, paint.descent() + 2f)
 
             canvas.drawText(watermark, x, y, paint)
             watermarked

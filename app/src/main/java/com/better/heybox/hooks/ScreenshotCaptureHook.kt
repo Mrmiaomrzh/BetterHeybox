@@ -29,6 +29,8 @@ import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
 import com.better.heybox.ThemeUtils
 import com.better.heybox.util.ScreenshotCleanupHelper
+import com.better.heybox.util.ScreenshotDecor
+import com.better.heybox.util.ScreenshotDecorResolver
 import com.better.heybox.util.ScreenshotExporter
 import com.better.heybox.util.ScreenshotIds
 import com.better.heybox.util.ScreenshotLog
@@ -57,6 +59,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     private var entrySuspendedUntil = 0L
 
     private var capturing = false
+    private var modeListener: ScreenshotSelectionManager.Listener? = null
 
     private val pollRunnable: Runnable = object : Runnable {
         override fun run() {
@@ -88,7 +91,8 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             return
         }
         instance = this
-        ScreenshotSelectionManager.get().setListener(object : ScreenshotSelectionManager.Listener {
+        modeListener?.let { ScreenshotSelectionManager.get().removeListener(it) }
+        val listener = object : ScreenshotSelectionManager.Listener {
             override fun onSelectionChanged(count: Int) {
                 updateBarState()
             }
@@ -96,7 +100,9 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             override fun onModeChanged(active: Boolean) {
                 onSelectionModeChanged(active)
             }
-        })
+        }
+        modeListener = listener
+        ScreenshotSelectionManager.get().addListener(listener)
         try {
             hookActivityLifecycle()
             module.logd(Log.INFO, TAG, "截图捕获已安装")
@@ -639,7 +645,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                             + " 项已划出屏幕，未包含在截图中"
                 )
             }
-            saveAndShare(activity.applicationContext, image, share, SOURCE_SELECTION)
+            saveAndShare(
+                activity.applicationContext, image, share, SOURCE_SELECTION,
+                resolveDecor(activity, units)
+            )
         }
     }
 
@@ -845,7 +854,26 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         saveAndShare(context, image, share, SOURCE_SELECTION)
     }
 
-    private fun saveAndShare(context: Context, image: Bitmap, share: Boolean, source: Int) {
+    private fun resolveDecor(activity: Activity?, units: List<View>?): ScreenshotDecor? {
+        if (!HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_QRCODE, false)) {
+            return null
+        }
+        return try {
+            val decor = ScreenshotDecorResolver.resolve(activity, units)
+            if (decor != null) {
+                module.logd(Log.INFO, TAG, "截图二维码信息: " + decor.shareUrl + " | " + decor.title)
+            }
+            decor
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, TAG, "截图二维码信息解析失败: " + t)
+            null
+        }
+    }
+
+    private fun saveAndShare(
+        context: Context, image: Bitmap, share: Boolean,
+        source: Int, decor: ScreenshotDecor? = null
+    ) {
         val shareNoSave = HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_SHARE_NO_SAVE, true)
         Thread(Runnable {
             var result: Uri? = null
@@ -855,19 +883,19 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                 if (share) {
                     if (shareNoSave) {
 
-                        result = ScreenshotExporter.prepareShareScreenshot(image, context)
+                        result = ScreenshotExporter.prepareShareScreenshot(image, context, decor)
                         if (result == null) {
                             failure = "临时分享文件创建失败"
                         }
                     } else {
-                        result = ScreenshotExporter.saveScreenshot(image, context)
+                        result = ScreenshotExporter.saveScreenshot(image, context, decor)
                         if (result == null) {
                             fellBackToCache = true
-                            result = ScreenshotExporter.prepareShareScreenshot(image, context)
+                            result = ScreenshotExporter.prepareShareScreenshot(image, context, decor)
                         }
                     }
                 } else {
-                    result = ScreenshotExporter.saveScreenshot(image, context)
+                    result = ScreenshotExporter.saveScreenshot(image, context, decor)
                 }
             } catch (throwable: Throwable) {
                 failure = throwable.toString()
@@ -909,7 +937,12 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         }, if (share) "heybox-screenshot-share" else "heybox-screenshot-save").start()
     }
 
-    fun captureCommentDirectly(activity: Activity?, anyViewInComment: View?, source: Int) {
+    fun captureCommentDirectly(
+        activity: Activity?,
+        anyViewInComment: View?,
+        source: Int,
+        decor: ScreenshotDecor? = null
+    ) {
         if (activity == null || anyViewInComment == null) {
             return
         }
@@ -938,7 +971,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                             + image.width + "x" + image.height
                             + " 来源=" + (if (source == SOURCE_COMMENT) "长按评论" else "复制菜单")
                 )
-                saveAndShare(activity.applicationContext, image, false, source)
+                saveAndShare(
+                    activity.applicationContext, image, false, source,
+                    decor ?: resolveDecor(activity, listOf(unit.view))
+                )
             }
         }
     }

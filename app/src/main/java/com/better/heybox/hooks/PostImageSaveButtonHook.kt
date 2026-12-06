@@ -57,6 +57,15 @@ class PostImageSaveButtonHook(private val module: MainModule) {
                 chain.proceed()
             }
             loader = classLoader
+            ScreenshotSelectionManager.get().addListener(object : ScreenshotSelectionManager.Listener {
+                override fun onSelectionChanged(count: Int) = Unit
+
+                override fun onModeChanged(active: Boolean) {
+                    if (active) {
+                        handler.post { removeButton() }
+                    }
+                }
+            })
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "帖子图片保存入口安装失败: $t")
         }

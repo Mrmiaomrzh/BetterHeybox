@@ -2529,7 +2529,28 @@ class SettingsEntryHook(private val module: MainModule) {
         }
     }
 
+    private val CUSTOM_TEXT_KEYS = setOf(
+        App.KEY_SCREENSHOT_WATERMARK_TEXT,
+        App.KEY_SHARE_CARD_WATERMARK_TEXT,
+        App.KEY_SHARE_CARD_QR_TITLE,
+        App.KEY_SHARE_CARD_QR_DESC
+    )
+
+    private fun editLinkHint(key: String): String {
+        return when (key) {
+            App.KEY_SCREENSHOT_WATERMARK_TEXT -> "留空使用默认文字 BetterHeybox"
+            App.KEY_SHARE_CARD_WATERMARK_TEXT -> "留空沿用截图水印文字，仍为空则 BetterHeybox"
+            App.KEY_SHARE_CARD_QR_TITLE -> "例如：小黑盒神评论；留空为帖子名称"
+            App.KEY_SHARE_CARD_QR_DESC -> "例如：3亿Steam玩家的必备应用；留空为帖子介绍"
+            else -> "例如：https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?link_id=123456"
+        }
+    }
+
     private fun showEditLinkDialog(activity: Activity, title: String?, key: String?) {
+        if (key != null && CUSTOM_TEXT_KEYS.contains(key)) {
+            showEditLinkDialogFallback(activity, title, key)
+            return
+        }
         withHeyboxDialog(
             activity,
             NativeDialogCall { spec -> showEditLinkDialogNative(activity, title, key, spec) },
@@ -2562,7 +2583,7 @@ class SettingsEntryHook(private val module: MainModule) {
         }
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         input.setSingleLine(true)
-        input.setHint("例如：https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?link_id=123456")
+        input.setHint(editLinkHint(k))
         val cur = HeyboxPrefs.getString(k, "")
         input.setText(if (cur == null) "" else cur)
         input.setSelection(input.length())
@@ -2590,7 +2611,7 @@ class SettingsEntryHook(private val module: MainModule) {
             val input = EditText(activity)
             input.setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
             input.setSingleLine(true)
-            input.setHint("例如：https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?link_id=123456")
+            input.setHint(editLinkHint(k))
             val cur = HeyboxPrefs.getString(k, "")
             input.setText(if (cur == null) "" else cur)
             input.setSelection(input.length())
@@ -3396,7 +3417,9 @@ class SettingsEntryHook(private val module: MainModule) {
             addBase(groups, "评论交互")
             insertBrowserRedirectGroup(activity, groups)
             addBase(groups, "视频下载")
+            addBase(groups, "表情包")
             addBase(groups, "截图功能")
+            addBase(groups, "分享卡美化")
             return groups
         }
         if (PAGE_WATCH == pageId) {
@@ -4500,6 +4523,14 @@ class SettingsEntryHook(private val module: MainModule) {
                 )
             ),
             SettingsGroup(
+                "表情包", arrayOf(
+                    SwitchDef(
+                        "长按分组导出表情包", "长按分组图标导出官方 zip；长按收藏分组打包收藏表情",
+                        App.KEY_EXPRESSION_EXPORT, true, false
+                    ),
+                )
+            ),
+            SettingsGroup(
                 "截图功能", arrayOf(
                     SwitchDef("启用截图功能", "贴文与留言截图，可多选", App.KEY_SCREENSHOT_ENABLED, true, false),
                     SwitchDef("隐藏用户标签", "截图时隐藏标签", App.KEY_SCREENSHOT_HIDE_TAGS, true, false),
@@ -4518,8 +4549,41 @@ class SettingsEntryHook(private val module: MainModule) {
                             null, false, false, true, App.KEY_SCREENSHOT_HIDE_CUSTOM,
                             Action.SCREENSHOT_HIDE_CUSTOM),
                     SwitchDef("添加水印", "BetterHeybox 水印", App.KEY_SCREENSHOT_ADD_WATERMARK, false, false),
+                    SwitchDef("自定义水印文字",
+                            "留空使用默认文字 BetterHeybox", null, false, false, true,
+                            App.KEY_SCREENSHOT_WATERMARK_TEXT),
+                    SwitchDef("水印显示在左下角", "关闭时显示在右下角",
+                            App.KEY_SCREENSHOT_WATERMARK_LEFT, false, false),
+                    SwitchDef("截图附二维码", "底部附帖子/评论二维码、标题与来源",
+                            App.KEY_SCREENSHOT_QRCODE, false, false),
                     SwitchDef("截图分享不落相册", "截图选择分享时只写临时缓存，不保存到相册",
                             App.KEY_SCREENSHOT_SHARE_NO_SAVE, true, false),
+                )
+            ),
+            SettingsGroup(
+                "分享卡美化", arrayOf(
+                    SwitchDef("美化保存分享卡", "评论「保存到本地」改为模块的单条评论截图样式",
+                            App.KEY_SHARE_CARD_DECOR, false, false),
+                    SwitchDef("隐藏等级", "卡片内不显示用户的等级标签",
+                            App.KEY_SHARE_CARD_HIDE_LEVEL, false, false),
+                    SwitchDef("隐藏时间与地区", "卡片内不显示「几天前 · 地区」",
+                            App.KEY_SHARE_CARD_HIDE_TIME, false, false),
+                    SwitchDef("隐藏点赞数", "卡片内不显示评论的点赞图标与数字",
+                            App.KEY_SHARE_CARD_HIDE_LIKE, false, false),
+                    SwitchDef("隐藏角标", "卡片内不显示「作者 / 首评 / 楼主」等标签与勋章",
+                            App.KEY_SHARE_CARD_HIDE_BADGE, false, false),
+                    SwitchDef("隐藏头像框", "卡片内头像只保留原图，不显示装饰头像框",
+                            App.KEY_SHARE_CARD_HIDE_AVATAR_FRAME, false, false),
+                    SwitchDef("楼中楼只截主评论", "长按楼中楼回复保存时不再询问，直接截取所属主评论",
+                            App.KEY_SHARE_CARD_SUB_MAIN_ONLY, false, false),
+                    SwitchDef("添加水印", "卡片右下角显示水印文字",
+                            App.KEY_SHARE_CARD_WATERMARK, false, false),
+                    SwitchDef("水印文字", "留空沿用截图水印文字，仍为空则 BetterHeybox",
+                            null, false, false, true, App.KEY_SHARE_CARD_WATERMARK_TEXT),
+                    SwitchDef("二维码标题", "页脚二维码右侧标题，留空用帖子标题",
+                            null, false, false, true, App.KEY_SHARE_CARD_QR_TITLE),
+                    SwitchDef("二维码说明", "二维码下方说明文字，留空保持默认",
+                            null, false, false, true, App.KEY_SHARE_CARD_QR_DESC),
                 )
             ),
             SettingsGroup(

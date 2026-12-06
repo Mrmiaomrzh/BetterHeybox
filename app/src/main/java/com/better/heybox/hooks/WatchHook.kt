@@ -18,18 +18,29 @@ class WatchHook(private val module: MainModule) {
     private val hits = StringBuilder()
 
     fun install(cl: ClassLoader) {
+        installInternal(cl, false)
+    }
+
+    fun installPush(cl: ClassLoader) {
+        installInternal(cl, true)
+    }
+
+    private fun installInternal(cl: ClassLoader, pushOnly: Boolean) {
         WatchEngine.init(module)
         WatchFetcher.init(module)
         WatchOutput.init(module)
         HttpBridge.init(module)
         WatchSeen.init(module)
-        hookAppOpen(cl)
         hookPushArrive(cl)
         hookOkHttp(cl)
-        hookFeedJson(cl)
+        if (!pushOnly) {
+            hookAppOpen(cl)
+            hookFeedJson(cl)
+        }
         module.logd(
             Log.INFO, MainModule.TAG,
-            "✔ 动态推送 Hook 安装完成：" + (if (hits.length == 0) "无命中" else hits.toString())
+            (if (pushOnly) "✔ 推送进程动态推送 Hook 安装完成（轻量）：" else "✔ 动态推送 Hook 安装完成：")
+                    + (if (hits.length == 0) "无命中" else hits.toString())
         )
     }
 

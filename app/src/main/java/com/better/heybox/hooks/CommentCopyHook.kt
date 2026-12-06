@@ -45,6 +45,10 @@ class CommentCopyHook(private val module: MainModule) {
     @Volatile
     private var lastLongPressed: WeakReference<View> = WeakReference<View>(null)
     @Volatile
+    private var lastCommentBlock: WeakReference<View?> = WeakReference<View?>(null)
+    @Volatile
+    private var lastCommentMain: WeakReference<View?> = WeakReference<View?>(null)
+    @Volatile
     private var lastLongPressAt = 0L
     @Volatile
     private var lastSheetAt = 0L
@@ -480,6 +484,9 @@ class CommentCopyHook(private val module: MainModule) {
             val comment = findCommentViewNear(self)
             if (comment != null) {
                 lastLongPressed = WeakReference(comment)
+                val blockView = ancestorWithId(comment, "vg_comments_detail")
+                lastCommentBlock = WeakReference(blockView)
+                lastCommentMain = WeakReference(blockView?.let { descendantWithId(it, "vg_main_comment") })
                 lastLongPressAt = SystemClock.uptimeMillis()
                 module.logd(
                     Log.INFO, MainModule.TAG, "评论长按记录：view="
@@ -495,6 +502,40 @@ class CommentCopyHook(private val module: MainModule) {
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "记录长按目标失败: $t")
         }
+    }
+
+    private fun idNameOf(view: View): String {
+        return try {
+            val id = view.id
+            if (id == View.NO_ID) "" else view.resources.getResourceEntryName(id)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun ancestorWithId(view: View, name: String): View? {
+        var p = view.parent
+        var depth = 0
+        while (p is View && depth++ < 30) {
+            if (idNameOf(p) == name) return p
+            p = p.parent
+        }
+        return null
+    }
+
+    private fun descendantWithId(root: View, name: String): View? {
+        if (root !is ViewGroup) return null
+        val queue = java.util.ArrayDeque<View>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < 2000) {
+            val cur = queue.removeFirst()
+            if (cur !== root && idNameOf(cur) == name) return cur
+            if (cur is ViewGroup) {
+                for (i in 0 until cur.childCount) queue.add(cur.getChildAt(i))
+            }
+        }
+        return null
     }
 
     private fun validRecordedView(): View? {
@@ -1122,6 +1163,10 @@ class CommentCopyHook(private val module: MainModule) {
             val instance = sInstance ?: return null
             return instance.validRecordedView()
         }
+
+        fun recordedCommentBlock(): View? = sInstance?.lastCommentBlock?.get()
+
+        fun recordedMainComment(): View? = sInstance?.lastCommentMain?.get()
 
         private fun isCopyHelperShape(method: Method): Boolean {
             if (!java.lang.reflect.Modifier.isStatic(method.modifiers)
