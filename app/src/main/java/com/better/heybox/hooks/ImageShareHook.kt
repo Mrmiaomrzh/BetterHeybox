@@ -147,6 +147,14 @@ class ImageShareHook(private val module: MainModule) {
                     if (showingBatchDialog.get() == true) appendBatchSaveAction(actions, cl, context)
                     appendSystemShareAction(actions, cl, context)
                     appendViewerBatchSaveAction(actions, cl, context)
+                    try {
+                        @Suppress("UNCHECKED_CAST")
+                        CommentSharePanelHook.appendScreenshotActionForImage(
+                            actions as MutableList<Any?>, cl, context
+                        )
+                    } catch (t: Throwable) {
+                        module.logd(Log.DEBUG, MainModule.TAG, "图片面板追加评论截图失败: " + t)
+                    }
                 }
                 result
             }
@@ -166,6 +174,11 @@ class ImageShareHook(private val module: MainModule) {
                     action?.javaClass?.getMethod("getActionTag")?.invoke(action) as? String
                 } catch (_: Throwable) { null }
                 module.logd(Log.DEBUG, MainModule.TAG, "分享分发命中: tag=" + (tag ?: "-"))
+                if (tag == CommentSharePanelHook.SCREENSHOT_ACTION_TAG &&
+                    CommentSharePanelHook.captureRecordedCommentFromImagePanel()
+                ) {
+                    return@intercept null
+                }
                 if (tag == VIEWER_BATCH_ACTION_TAG) {
                     val context = chain.arg(0) as? Context
                     val media = lastViewerMediaData

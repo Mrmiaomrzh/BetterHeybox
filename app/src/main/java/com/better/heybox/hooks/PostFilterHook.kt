@@ -1350,7 +1350,29 @@ class PostFilterHook(module: MainModule) {
     }
 
     private fun followBlockEnabled(): Boolean {
+        if (isHomeFollowContextNow()) {
+            return module.isEnabled(App.KEY_POST_FILTER_HOME_FOLLOW_BLOCK, false)
+        }
         return module.isEnabled(App.KEY_POST_FILTER_FOLLOW_BLOCK, false)
+    }
+
+    private fun isHomeFollowContextNow(): Boolean {
+        if (SearchContextTracker.isHomeFollowContext()) {
+            return true
+        }
+        return try {
+            for (frame in Thread.currentThread().stackTrace) {
+                if (frame.className.startsWith(
+                        "com.max.xiaoheihe.module.bbs.FollowedMomentsFragment"
+                    )
+                ) {
+                    return true
+                }
+            }
+            false
+        } catch (ignored: Throwable) {
+            false
+        }
     }
 
     private fun isFollowLikeContext(): Boolean {
@@ -1363,6 +1385,7 @@ class PostFilterHook(module: MainModule) {
                 if (name.startsWith("com.max.xiaoheihe.module.account.MeHomeActivity")
                     || name.startsWith("com.max.xiaoheihe.module.account.FollowingAndFansActivity")
                     || name.startsWith("com.max.xiaoheihe.module.bbs.UserBBSInfoFragment")
+                    || name.startsWith("com.max.xiaoheihe.module.bbs.FollowedMomentsFragment")
                 ) {
                     return true
                 }

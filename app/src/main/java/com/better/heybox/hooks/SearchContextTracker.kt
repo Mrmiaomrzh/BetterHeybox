@@ -55,12 +55,16 @@ object SearchContextTracker {
     @Volatile
     private var sFollowReason: String? = null
 
+    @Volatile
+    private var sHomeFollowTab = false
+
     @JvmStatic
-    fun install(module: MainModule?) {
+    fun install(module: MainModule?, cl: ClassLoader? = null) {
         if (module != null) {
             sModule = module
         }
         ensureRegistered()
+        installHomeFollowHooks(module, cl)
     }
 
     @JvmStatic
@@ -81,6 +85,20 @@ object SearchContextTracker {
 
     @JvmStatic
     fun followContextReason(): String? = sFollowReason
+
+    @JvmStatic
+    fun isHomeFollowContext(): Boolean = sFollowContext && sHomeFollowTab
+
+    @JvmStatic
+    fun setHomeFollowTab(active: Boolean, source: String) {
+        val changed = sHomeFollowTab != active || sFollowContext != active
+        sHomeFollowTab = active
+        sFollowContext = active
+        sFollowReason = if (active) "follow_tab" else null
+        if (changed) {
+            log(Log.INFO, "首页关注页上下文: 命中=" + active + " 来源=" + source)
+        }
+    }
 
     @JvmStatic
     fun resumedActivityName(): String? {
@@ -173,6 +191,7 @@ object SearchContextTracker {
         }
         sFollowReason = reason
         sFollowContext = follow
+        sHomeFollowTab = follow && reason == "follow_tab"
     }
 
     private fun matchesFollowTabFragment(activity: Activity): Boolean {
@@ -197,6 +216,9 @@ object SearchContextTracker {
             collectFragments(fm, all, 0)
             var hasFollow = false
             for (f in all) {
+                if (!isFragmentVisible(f)) {
+                    continue
+                }
                 val name = f.javaClass.name
                 if (matchesAny(name, RECOMMEND_TAB_FRAGMENT_PREFIXES)) {
                     return false
@@ -208,6 +230,53 @@ object SearchContextTracker {
             hasFollow
         } catch (ignored: Throwable) {
             false
+        }
+    }
+
+    private fun isFragmentVisible(f: Any): Boolean {
+        return try {
+            val cls = Class.forName("androidx.fragment.app.Fragment")
+            val visible = cls.getMethod("isVisible").invoke(f) as? Boolean ?: false
+            if (!visible) return false
+            val hidden = cls.getMethod("isHidden").invoke(f) as? Boolean ?: false
+            !hidden
+        } catch (ignored: Throwable) {
+            false
+        }
+    }
+
+    private fun installHomeFollowHooks(module: MainModule?, cl: ClassLoader?) {
+        if (module == null || cl == null) return
+        hookFragmentResume(module, cl, "com.max.hbcommon.base.e", null)
+        hookFragmentResume(module, cl, "com.max.feature.feeds.RecommendFeedsFlowFragment", false)
+    }
+
+    private fun hookFragmentResume(
+        module: MainModule, cl: ClassLoader, className: String, forceFollow: Boolean?
+    ) {
+        try {
+            val cls = Class.forName(className, false, cl)
+            val method = cls.getDeclaredMethod("onResume")
+            method.isAccessible = true
+            module.hook(method).intercept { chain ->
+                val result = chain.proceed()
+                try {
+                    val instance = chain.instanceOrNull
+                    val name = instance?.javaClass?.name ?: ""
+                    when {
+                        forceFollow != null -> setHomeFollowTab(forceFollow, className.substringAfterLast('.'))
+                        name.startsWith(FOLLOW_TAB_FRAGMENT_PREFIXES[0]) ->
+                            setHomeFollowTab(true, name.substringAfterLast('.'))
+                        name.startsWith(RECOMMEND_TAB_FRAGMENT_PREFIXES[0]) ->
+                            setHomeFollowTab(false, name.substringAfterLast('.'))
+                    }
+                } catch (ignored: Throwable) {
+                }
+                result
+            }
+            module.logd(Log.INFO, MainModule.TAG, "✔ 首页关注页状态 Hook: " + className)
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "首页关注页状态 Hook 失败(" + className + "): " + t)
         }
     }
 

@@ -280,7 +280,7 @@ class MainModule private constructor(private val param: PackageParam) {
         HeyboxTargets.setHitProbe { method, onHit -> probe(method, onHit) }
         HeyboxTargets.init(cl, App.resolveAppContext())
         Checkpoint.mark("目标解析: %s", HeyboxTargets.report().replace('\n', ' '))
-        SearchContextTracker.install(this)
+        SearchContextTracker.install(this, cl)
 
         val postFilter = PostFilterHook(this)
         registerHook("通用", GeneralHook(this)::install, cl)
@@ -774,6 +774,7 @@ class MainModule private constructor(private val param: PackageParam) {
             App.KEY_POST_FILTER_SKIP_SEARCH,
             App.KEY_POST_FILTER_SKIP_FOLLOW,
             App.KEY_POST_FILTER_FOLLOW_BLOCK,
+            App.KEY_POST_FILTER_HOME_FOLLOW_BLOCK,
             App.KEY_IMAGE_AUTO_ORIGINAL,
             App.KEY_IMAGE_CACHE_DIR,
             App.KEY_COMMENT_AUTO_EXPAND,

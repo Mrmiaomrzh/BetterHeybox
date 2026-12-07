@@ -36,6 +36,7 @@ import com.better.heybox.DexKitResolver
 import com.better.heybox.Diagnostics
 import com.better.heybox.GlassProvider
 import com.better.heybox.HeyboxBuilds
+import com.better.heybox.HeyboxDialogs
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.HeyboxTargets
 import com.better.heybox.LogRecorder
@@ -2976,11 +2977,7 @@ class SettingsEntryHook(private val module: MainModule) {
             sb.append("Build type: ").append(if (BuildFlags.DEBUG) "debug" else "release").append('\n')
             sb.append('\n').append("----- Host process checkpoints (this process) -----\n")
                 .append(Checkpoint.dump(150))
-            AlertDialog.Builder(activity)
-                .setTitle("运行状态")
-                .setMessage(sb.toString())
-                .setPositiveButton("确定", null)
-                .show()
+            HeyboxDialogs.info(module, activity, "运行状态", sb.toString())
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "运行状态弹窗失败: " + t)
         }
@@ -3146,11 +3143,7 @@ class SettingsEntryHook(private val module: MainModule) {
             val sb = StringBuilder()
             sb.append("广告 content_type: ").append(PromoteDetector.contentTypesInfo()).append('\n')
             sb.append(HeyboxTargets.report())
-            AlertDialog.Builder(activity)
-                .setTitle("目标解析状态")
-                .setMessage(sb.toString())
-                .setPositiveButton("确定", null)
-                .show()
+            HeyboxDialogs.info(module, activity, "目标解析状态", sb.toString())
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "目标解析状态弹窗失败: " + t)
         }
@@ -4145,6 +4138,11 @@ class SettingsEntryHook(private val module: MainModule) {
                     "关注列表参与屏蔽",
                     "关闭时不屏蔽关注流、用户主页、粉丝列表；自己发布的帖子始终免屏蔽",
                     App.KEY_POST_FILTER_FOLLOW_BLOCK, false, false
+                ),
+                SwitchDef(
+                    "首页关注页参与屏蔽",
+                    "仅控制首页「关注」Tab；关闭时该页不再按发帖规则屏蔽",
+                    App.KEY_POST_FILTER_HOME_FOLLOW_BLOCK, false, false
                 ),
                 SwitchDef(
                     "关键词屏蔽",

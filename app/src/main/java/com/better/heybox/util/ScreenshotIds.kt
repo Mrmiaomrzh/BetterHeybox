@@ -40,6 +40,7 @@ object ScreenshotIds {
 
     val ACTIONS = arrayOf(
         "iv_link_more",
+        "iv_save",
     )
 
     val IRRELEVANT = arrayOf(

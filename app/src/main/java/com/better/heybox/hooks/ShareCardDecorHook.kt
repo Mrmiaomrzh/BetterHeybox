@@ -1,7 +1,6 @@
 package com.better.heybox.hooks
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -18,6 +17,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import com.better.heybox.App
+import com.better.heybox.HeyboxDialogs
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
 import com.better.heybox.util.ScreenshotCleanupHelper
@@ -49,7 +49,8 @@ class ShareCardDecorHook(private val module: MainModule) {
                 val view = chain.arg(1) as? View
                 if (context != null && view != null &&
                     module.isEnabled(App.KEY_SHARE_CARD_DECOR, false) &&
-                    view.findViewById<View>(ID_TV_COMMENT) != null
+                    (view.findViewById<View>(ID_TV_COMMENT) != null ||
+                            CommentCopyHook.recordedCommentForSharePanel() != null)
                 ) {
                     val replaced = try {
                         renderOwnCard(context, view)
@@ -202,10 +203,15 @@ class ShareCardDecorHook(private val module: MainModule) {
                 }
                 Handler(Looper.getMainLooper()).post {
                     try {
-                        AlertDialog.Builder(context)
-                            .setTitle("截图范围")
-                            .setItems(arrayOf("截全部（含楼中楼）", "只截主评论")) { d, which ->
-                                d.dismiss()
+                        val activity = HeyboxDialogs.activityOf(context)
+                        if (activity == null) {
+                            module.logd(Log.WARN, MainModule.TAG, "分享卡截图范围弹窗失败: 未取到 Activity")
+                            return@post
+                        }
+                        HeyboxDialogs.choose(
+                            module, activity, "截图范围",
+                            arrayOf("截全部（含楼中楼）", "只截主评论"),
+                            onPick = { which ->
                                 module.logd(
                                     Log.INFO, MainModule.TAG,
                                     "分享卡楼中楼：用户选择 " + (if (which == 1) "只截主评论" else "截全部")
@@ -214,8 +220,7 @@ class ShareCardDecorHook(private val module: MainModule) {
                                 if (which == 1) saveScope(context, main, true)
                                 else saveScope(context, block ?: comment, true)
                             }
-                            .setOnCancelListener { }
-                            .show()
+                        )
                     } catch (t: Throwable) {
                         module.logd(Log.WARN, MainModule.TAG, "分享卡截图范围弹窗失败: " + t)
                     }

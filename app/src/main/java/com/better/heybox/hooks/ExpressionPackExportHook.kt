@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.View
 import android.widget.Toast
 import com.better.heybox.App
+import com.better.heybox.HeyboxDialogs
 import com.better.heybox.MainModule
 import org.json.JSONObject
 import java.io.File
@@ -113,12 +114,22 @@ class ExpressionPackExportHook(private val module: MainModule) {
         }
         val title = if (name.isBlank()) code else name
         try {
-            AlertDialog.Builder(context)
-                .setTitle(title)
-                .setMessage("导出该表情包为 zip，保存到「下载/BetterHeybox/emoji」。")
-                .setPositiveButton("导出") { _, _ -> startExport(context, code, title) }
-                .setNegativeButton("取消", null)
-                .show()
+            val activity = HeyboxDialogs.activityOf(context)
+            if (activity != null) {
+                HeyboxDialogs.confirm(
+                    module, activity, title,
+                    "导出该表情包为 zip，保存到「下载/BetterHeybox/emoji」。",
+                    "导出",
+                    onPositive = { startExport(context, code, title) }
+                )
+            } else {
+                AlertDialog.Builder(context)
+                    .setTitle(title)
+                    .setMessage("导出该表情包为 zip，保存到「下载/BetterHeybox/emoji」。")
+                    .setPositiveButton("导出") { _, _ -> startExport(context, code, title) }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "表情包导出：弹窗失败: " + t)
         }
@@ -159,12 +170,22 @@ class ExpressionPackExportHook(private val module: MainModule) {
             return
         }
         try {
-            AlertDialog.Builder(context)
-                .setTitle("导出收藏表情")
-                .setMessage("把收藏夹中的 " + favorites.size + " 个表情打包为 zip，保存到「下载/BetterHeybox/emoji」。")
-                .setPositiveButton("导出") { _, _ -> exportFavorites(context, favorites) }
-                .setNegativeButton("取消", null)
-                .show()
+            val activity = HeyboxDialogs.activityOf(context)
+            if (activity != null) {
+                HeyboxDialogs.confirm(
+                    module, activity, "导出收藏表情",
+                    "把收藏夹中的 " + favorites.size + " 个表情打包为 zip，保存到「下载/BetterHeybox/emoji」。",
+                    "导出",
+                    onPositive = { exportFavorites(context, favorites) }
+                )
+            } else {
+                AlertDialog.Builder(context)
+                    .setTitle("导出收藏表情")
+                    .setMessage("把收藏夹中的 " + favorites.size + " 个表情打包为 zip，保存到「下载/BetterHeybox/emoji」。")
+                    .setPositiveButton("导出") { _, _ -> exportFavorites(context, favorites) }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "表情包导出：收藏弹窗失败: " + t)
         }
