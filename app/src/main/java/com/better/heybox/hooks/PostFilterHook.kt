@@ -1408,10 +1408,15 @@ class PostFilterHook(module: MainModule) {
             return cached
         }
         val value = try {
-            Class.forName("com.max.xiaoheihe.utils.g1", false, cl)
+            Class.forName("com.max.xiaoheihe.utils.m1", false, cl)
                 .getMethod("j").invoke(null)
         } catch (t: Throwable) {
-            null
+            try {
+                Class.forName("com.max.xiaoheihe.utils.g1", false, cl)
+                    .getMethod("j").invoke(null)
+            } catch (t2: Throwable) {
+                null
+            }
         }
         val text = if (value == null) "" else stringify(value).trim()
         sOwnUserId = if (text.isEmpty() || text == "-1") null else text

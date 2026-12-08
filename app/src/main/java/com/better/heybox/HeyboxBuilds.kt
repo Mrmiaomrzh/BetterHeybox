@@ -17,7 +17,8 @@ object HeyboxBuilds {
         Build("1.3.402", 1155L),
         Build("1.3.403", 1156L),
         Build("1.3.403", 1157L),
-        Build("1.3.404", 1159L)
+        Build("1.3.404", 1159L),
+        Build("1.3.405", 1162L)
     )
 
     @JvmField
@@ -25,7 +26,8 @@ object HeyboxBuilds {
         Build("1.3.402", 1155L),
         Build("1.3.403", 1156L),
         Build("1.3.403", 1157L),
-        Build("1.3.404", 1159L)
+        Build("1.3.404", 1159L),
+        Build("1.3.405", 1162L)
     )
 
     private const val SINGLE_COLUMN_FEED_MIN_VERSION = "1.3.396"

@@ -8,6 +8,12 @@ import java.lang.reflect.Method
 
 /** Freeze the last cached bottom-tab configuration on the analyzed host build. */
 class BottomTabUpdateHook(private val module: MainModule) {
+
+    private val TAB_LIST_CLASSES = arrayOf(
+        "com.max.xiaoheihe.utils.f1",
+        "com.max.xiaoheihe.utils.z0"
+    )
+
     fun install(cl: ClassLoader) {
         val context = App.resolveAppContext()
         if (!HeyboxBuilds.isVerified(context)) {
@@ -18,10 +24,9 @@ class BottomTabUpdateHook(private val module: MainModule) {
             return
         }
         val targets = try {
-            val tabs = Class.forName("com.max.xiaoheihe.utils.z0", false, cl)
             val tips = Class.forName("com.max.xiaoheihe.module.account.utils.TipsStateManager", false, cl)
             listOf(
-                find(tabs, "W", listOf("java.lang.String", "java.lang.String"), "TabListObj"),
+                findTabUpdate(cl),
                 find(tips, "k", emptyList(), "AppTabsObj"),
                 find(tips, "l", emptyList(), "AppTabsObj")
             )
@@ -39,6 +44,19 @@ class BottomTabUpdateHook(private val module: MainModule) {
             }
         }
         module.logd(Log.INFO, MainModule.TAG, "✔ 底栏策略和图标更新拦截已安装")
+    }
+
+    private fun findTabUpdate(cl: ClassLoader): Method? {
+        for (name in TAB_LIST_CLASSES) {
+            val tabs = try {
+                Class.forName(name, false, cl)
+            } catch (t: Throwable) {
+                continue
+            }
+            find(tabs, "W", listOf("java.lang.String", "java.lang.String"), "TabListObj")
+                ?.let { return it }
+        }
+        return null
     }
 
     private fun find(clazz: Class<*>, name: String, prefix: List<String>, lastType: String): Method? {

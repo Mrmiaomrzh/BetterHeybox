@@ -256,8 +256,9 @@ class TargetHintHook(private val module: MainModule) {
         private const val TAG_OVERLAY = "betterheybox_target_hint"
         private const val VISIBLE_TEXT = "免费模块 请勿在小黑盒宣传"
         private val ACCOUNT_UTIL_CLASSES = arrayOf(
-            "com.max.xiaoheihe.utils.x0",
+            "com.max.xiaoheihe.utils.m1",
             "com.max.xiaoheihe.utils.g1",
+            "com.max.xiaoheihe.utils.x0",
         )
 
         @Volatile private var sUidCache: String? = null

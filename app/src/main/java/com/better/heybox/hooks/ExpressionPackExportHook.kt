@@ -470,7 +470,7 @@ class ExpressionPackExportHook(private val module: MainModule) {
     companion object {
         private const val CATALOG_URL = "https://api.xiaoheihe.cn/bbs/app/api/emojis/list?version="
         private const val USER_AGENT = "okhttp/4.9.0"
-        private const val FALLBACK_VERSION = "1.3.404"
+        private const val FALLBACK_VERSION = "1.3.405"
         private const val MAX_BYTES = 100L * 1024 * 1024
     }
 }

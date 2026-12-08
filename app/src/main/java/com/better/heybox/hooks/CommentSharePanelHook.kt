@@ -821,7 +821,7 @@ class CommentSharePanelHook(private val module: MainModule) {
         private const val COMMENT_OBJ_CLASS = "com.max.basebbs.bean.BBSCommentObj"
         private val REPLY_INTENT_CLASS_CANDIDATES = arrayOf("md.b\$c", "hd.b\$c")
 
-        private val FUNCTION1_CLASS_CANDIDATES = arrayOf("io.l", "vn.l", "xn.l", "wn.l")
+        private val FUNCTION1_CLASS_CANDIDATES = arrayOf("jo.l", "io.l", "vn.l", "xn.l", "wn.l")
 
         private var sCommentTextClass: Class<*>? = null
         private var sSubCommentViewClass: Class<*>? = null

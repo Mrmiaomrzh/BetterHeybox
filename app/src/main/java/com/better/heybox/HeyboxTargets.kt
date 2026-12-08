@@ -46,7 +46,8 @@ class HeyboxTargets private constructor() {
         methodAnchors: Array<String>?,
         minParams: Int,
         maxParams: Int,
-        validator: Validator?
+        validator: Validator?,
+        allowRelaxed: Boolean = true
     ) {
         @JvmField
         val key: String
@@ -72,6 +73,9 @@ class HeyboxTargets private constructor() {
         @JvmField
         val validator: Validator?
 
+        @JvmField
+        val allowRelaxed: Boolean
+
         init {
             this.key = key
             this.classes = if (classes == null) emptyArray() else classes
@@ -81,6 +85,7 @@ class HeyboxTargets private constructor() {
             this.minParams = minParams
             this.maxParams = maxParams
             this.validator = validator
+            this.allowRelaxed = allowRelaxed
         }
     }
 
@@ -569,6 +574,9 @@ class HeyboxTargets private constructor() {
             if (!strict.isEmpty()) {
                 return strict
             }
+            if (!target.allowRelaxed) {
+                return Collections.emptyList()
+            }
             val relaxed = match(cls, target, false)
             if (relaxed.size > MAX_RELAXED) {
                 LOG("目标 " + target.key + " 在 " + cls.name + " 上宽松匹配到 " +
@@ -775,6 +783,8 @@ class HeyboxTargets private constructor() {
             return method.declaringClass.name + "#" + method.name +
                 "#" + method.parameterCount
         }
+
+        private fun hostVersionCode(): Long = versionCode(sContext)
 
         private fun versionCode(context: Context?): Long {
             if (context == null) {
@@ -1024,34 +1034,41 @@ class HeyboxTargets private constructor() {
                         "com.max.xiaoheihe.module.bbs.utils.b",
                         "com.max.xiaoheihe.module.bbs.utils.BBSKtUtils"
                     ),
-                    arrayOf("L", "N", "o"),
+                    if (hostVersionCode() >= 1162L) {
+                        arrayOf("O", "Q")
+                    } else {
+                        arrayOf("L", "N", "o")
+                    },
                     emptyArray(),
                     arrayOf("\u63a8\u5e7f"),
                     1, 8,
                     Validator { method ->
                         method.returnType === Void.TYPE
                             && hasParam(method, "com.max.xiaoheihe.bean.bbs.BBSLinkObj")
-                    }
+                    },
+                    false
                 ),
 
                 Target(
                     PromoteDetector.TARGET_BBS_PRED_PROMOTE,
                     arrayOf("com.max.xiaoheihe.module.bbs.utils.b"),
-                    arrayOf("w"),
+                    if (hostVersionCode() >= 1162L) arrayOf("y") else arrayOf("w"),
                     emptyArray(),
                     arrayOf("28", "29"),
                     1, 1,
-                    Validator { method -> isStringPredicate(method) }
+                    Validator { method -> isStringPredicate(method) },
+                    false
                 ),
 
                 Target(
                     PromoteDetector.TARGET_BBS_PRED_AD,
                     arrayOf("com.max.xiaoheihe.module.bbs.utils.b"),
-                    arrayOf("z"),
+                    if (hostVersionCode() >= 1162L) arrayOf("B") else arrayOf("z"),
                     emptyArray(),
                     arrayOf("23"),
                     1, 1,
-                    Validator { method -> isStringPredicate(method) }
+                    Validator { method -> isStringPredicate(method) },
+                    false
                 ),
 
                 Target(
