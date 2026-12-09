@@ -26,6 +26,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     private var generation = 0
     private var installed = false
     private var currentUrls: List<String> = emptyList()
+    @Volatile private var captureSuspended = false
 
     private val poll = object : Runnable {
         override fun run() {
@@ -87,6 +88,17 @@ class PostImageSaveButtonHook(private val module: MainModule) {
             (it.parent as? ViewGroup)?.removeView(it)
         }
         button = null
+    }
+
+    private fun setCaptureSuspended(suspended: Boolean) {
+        captureSuspended = suspended
+        handler.post {
+            if (suspended) {
+                removeButton()
+            } else {
+                activity.get()?.let { refresh(it) }
+            }
+        }
     }
 
     private fun postWebView(host: Activity): WebView? {
@@ -174,6 +186,10 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     private fun refresh(host: Activity) {
+        if (captureSuspended) {
+            removeButton()
+            return
+        }
         generation++
         val native = nativeImages(host)
         val web = postWebView(host)
@@ -224,7 +240,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     private fun ensureButton(host: Activity) {
-        if (!module.isEnabled(App.KEY_POST_IMAGE_SAVE_BUTTON, false)) {
+        if (captureSuspended || !module.isEnabled(App.KEY_POST_IMAGE_SAVE_BUTTON, false)) {
             removeButton()
             return
         }
@@ -275,6 +291,17 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     companion object {
         private val POST_MODEL_GETTERS = arrayOf("s5", "v5", "b5")
         private var current = WeakReference<PostImageSaveButtonHook>(null)
+
+        @JvmStatic
+        fun suspendForCapture() {
+            current.get()?.setCaptureSuspended(true)
+        }
+
+        @JvmStatic
+        fun resumeAfterCapture() {
+            current.get()?.setCaptureSuspended(false)
+        }
+
         internal fun currentImages(context: android.content.Context, linkId: String?): List<String> {
             val hook = current.get() ?: return emptyList()
             val host = hook.activity.get() ?: return emptyList()

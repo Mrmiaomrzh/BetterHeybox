@@ -632,8 +632,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     ) {
         capturing = true
         removeEntryButton()
+        PostImageSaveButtonHook.suspendForCapture()
         captureUnitsAsync(activity, units) { image ->
             capturing = false
+            PostImageSaveButtonHook.resumeAfterCapture()
             folded.restore()
             if (image == null) {
                 toast(activity, "没有可截图的内容")
@@ -960,8 +962,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             }
             capturing = true
             removeEntryButton()
+            PostImageSaveButtonHook.suspendForCapture()
             captureUnitsAsync(activity, listOf(unit.view)) { image ->
                 capturing = false
+                PostImageSaveButtonHook.resumeAfterCapture()
                 if (image == null) {
                     toast(activity, if (source == SOURCE_COMMENT) "截图失败，请重试" else "截图失败")
                     return@captureUnitsAsync

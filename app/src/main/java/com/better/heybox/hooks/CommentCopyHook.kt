@@ -495,10 +495,26 @@ class CommentCopyHook(private val module: MainModule) {
                             + (if (comment is TextView) comment.text?.toString()?.length ?: -1 else -1)
                 )
             } else {
-                module.logd(
-                    Log.INFO, MainModule.TAG,
-                    "评论长按记录：未命中评论视图 self=" + self.javaClass.name
-                )
+                val block = if (idNameOf(self) == "vg_comments_detail") {
+                    self
+                } else {
+                    ancestorWithId(self, "vg_comments_detail")
+                }
+                if (block != null) {
+                    lastLongPressed = WeakReference(block)
+                    lastCommentBlock = WeakReference(block)
+                    lastCommentMain = WeakReference(descendantWithId(block, "vg_main_comment"))
+                    lastLongPressAt = SystemClock.uptimeMillis()
+                    module.logd(
+                        Log.INFO, MainModule.TAG,
+                        "评论长按记录：图片评论回退记录评论块 self=" + self.javaClass.name
+                    )
+                } else {
+                    module.logd(
+                        Log.INFO, MainModule.TAG,
+                        "评论长按记录：未命中评论视图 self=" + self.javaClass.name
+                    )
+                }
             }
         } catch (t: Throwable) {
             module.logd(Log.WARN, MainModule.TAG, "记录长按目标失败: $t")

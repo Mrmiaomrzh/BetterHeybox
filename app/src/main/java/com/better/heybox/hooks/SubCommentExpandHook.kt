@@ -325,7 +325,7 @@ class SubCommentExpandHook(private val module: MainModule) {
             "hi.cg0" to "m0", "ii.cg0" to "m0", "ii.xf0" to "m0",
             "ii.dg0" to "l0", "hi.dg0" to "m0",
 
-            "mi.gg0" to "l0", "ni.ig0" to "m0"
+            "mi.gg0" to "l0", "mi.fg0" to "l0", "ni.ig0" to "m0"
         )
         private const val COMMENTS_OBJ_CLASS = "com.max.basebbs.bean.BBSCommentsObj"
         private const val COMMENT_OBJ_CLASS = "com.max.basebbs.bean.BBSCommentObj"
