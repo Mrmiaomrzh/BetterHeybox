@@ -110,7 +110,6 @@ class VideoDownloadManager private constructor() {
         }
     }
 
-
     private val receiverLock = Any()
 
     @Volatile
@@ -324,7 +323,7 @@ class VideoDownloadManager private constructor() {
         }
     }
 
-    public enum class State {
+    enum class State {
         PENDING, DOWNLOADING, PAUSED, COMPLETED, FAILED, CANCELLED
     }
 
@@ -794,7 +793,7 @@ class VideoDownloadManager private constructor() {
                 var bytes = 0L
                 var tickAt = System.currentTimeMillis()
                 var tickBytes = 0L
-                for (i in 0 until segments.size) {
+                for (i in segments.indices) {
                     if (pauseRequested.get()) {
                         return -1L
                     }
@@ -826,7 +825,7 @@ class VideoDownloadManager private constructor() {
                 )
                 tempFile = merged
                 FileOutputStream(merged).use { out ->
-                    for (i in 0 until segments.size) {
+                    for (i in segments.indices) {
                         if (pauseRequested.get()) {
                             return -1L
                         }
@@ -1762,7 +1761,7 @@ class VideoDownloadManager private constructor() {
                 val l = line.trim()
                 if (l.startsWith("#EXT-X-STREAM-INF")) {
                     pendingBw = parseBandwidth(l)
-                } else if (!l.isEmpty() && !l.startsWith("#")) {
+                } else if (l.isNotEmpty() && !l.startsWith("#")) {
                     if (pendingBw > bestBw) {
                         bestBw = pendingBw
                         bestUri = l
@@ -1943,7 +1942,7 @@ class VideoDownloadManager private constructor() {
                 if (ext == "mp2t") {
                     return "ts"
                 }
-                if (!ext.isEmpty() && ext.length <= 8 &&
+                if (ext.isNotEmpty() && ext.length <= 8 &&
                     Regex("[a-z0-9]+").matches(ext)
                 ) {
                     return ext

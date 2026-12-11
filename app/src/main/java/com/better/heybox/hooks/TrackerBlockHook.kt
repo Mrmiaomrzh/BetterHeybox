@@ -149,7 +149,7 @@ class TrackerBlockHook(private val module: MainModule) {
                 bodyFactoryReceiver = companion
             }
             bytesFirst = bodyFactory.parameterTypes[0] == ByteArray::class.java
-            emptyBody() 
+            emptyBody()
         }
 
         private fun emptyBody(): Any {

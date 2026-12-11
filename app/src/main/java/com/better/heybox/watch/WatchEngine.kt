@@ -3,7 +3,6 @@ package com.better.heybox.watch
 import android.app.Activity
 import android.content.Context
 import android.util.Log
-import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.MainModule
 import java.lang.ref.WeakReference
@@ -16,6 +15,8 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
+import com.better.heybox.util.stringify
+import com.better.heybox.util.showToast
 
 object WatchEngine {
 
@@ -70,7 +71,6 @@ object WatchEngine {
         }
     }
 
-
     @JvmStatic
     fun onAppOpen(activity: Activity?) {
         if (activity != null) {
@@ -93,10 +93,10 @@ object WatchEngine {
                 return
             }
             val ctx = App.resolveAppContext() ?: return
-            log(Log.INFO, "网络栈就绪，补跑一次检查")
+            watchLog(sModule, Log.INFO, "网络栈就绪，补跑一次检查")
             maybeCheck(ctx, "网络就绪", true)
         } catch (t: Throwable) {
-            log(Log.WARN, "补跑检查失败: " + t)
+            watchLog(sModule, Log.WARN, "补跑检查失败: " + t)
         }
     }
 
@@ -140,7 +140,7 @@ object WatchEngine {
                     WatchSeen.touchCheck()
                     run(cfg, appCtx, reason)
                 } catch (t: Throwable) {
-                    log(Log.WARN, "检查异常: " + t)
+                    watchLog(sModule, Log.WARN, "检查异常: " + t)
                     sLastResult = "检查异常：" + t
                 } finally {
                     sRunning.set(false)
@@ -148,15 +148,14 @@ object WatchEngine {
             }
         } catch (t: Throwable) {
             sRunning.set(false)
-            log(Log.WARN, "触发检查失败: " + t)
+            watchLog(sModule, Log.WARN, "触发检查失败: " + t)
         }
     }
-
 
     private const val MAX_STREAM_KEYWORDS = 5
 
     private fun run(cfg: WatchConfig, ctx: Context, reason: String) {
-        log(
+        watchLog(sModule, 
             Log.INFO, "开始检查（" + reason + "）：关注 " + cfg.users.size +
                 " 人，关键词 " + cfg.keywords.size + " 个，话题 " + cfg.topics.size +
                 " 个，时间窗 " + cfg.windowText() +
@@ -164,17 +163,17 @@ object WatchEngine {
         )
         val found = ArrayList<WatchItem>()
         if (!HttpBridge.ready()) {
-            log(Log.WARN, "尚未捕获宿主网络栈，跳过主动拉取（可先在小黑盒里刷新一次信息流以完成捕获）")
+            watchLog(sModule, Log.WARN, "尚未捕获宿主网络栈，跳过主动拉取（可先在小黑盒里刷新一次信息流以完成捕获）")
         } else {
             for (raw in cfg.users) {
                 val uid = WatchConfig.parseUserId(raw)
                 if (uid == null) {
-                    log(Log.WARN, "无法解析 userid：" + raw)
+                    watchLog(sModule, Log.WARN, "无法解析 userid：" + raw)
                     continue
                 }
                 val items = WatchFetcher.fetchUserPosts(uid, WatchFetcher.FETCH_LIMIT)
                 if (WatchFetcher.throttled()) {
-                    log(
+                    watchLog(sModule, 
                         Log.WARN,
                         "接口限流，本轮停止拉取关注用户（" +
                             (WatchFetcher.throttledRemainingMs() / 1000L) + " 秒后恢复）"
@@ -189,7 +188,7 @@ object WatchEngine {
                         }
                     }
                     WatchSeen.markBaselined(uid)
-                    log(
+                    watchLog(sModule, 
                         Log.INFO, "首次检查「" + displayName(raw) + "」：登记 " + recorded +
                             " 条历史帖作为基线，不推送（下次起只推新增）"
                     )
@@ -211,12 +210,12 @@ object WatchEngine {
         }
         if (cfg.streamFetch) {
             if (!HttpBridge.ready()) {
-                log(Log.WARN, "拉流需要宿主网络栈，本轮跳过（先在小黑盒里刷新一次信息流）")
+                watchLog(sModule, Log.WARN, "拉流需要宿主网络栈，本轮跳过（先在小黑盒里刷新一次信息流）")
             } else {
                 streamFetch(cfg, found)
             }
         } else if (cfg.topics.isNotEmpty()) {
-            log(
+            watchLog(sModule, 
                 Log.INFO, "已配置 " + cfg.topics.size +
                     " 个关注话题，但「话题/关键词拉流」未开启，本轮只在被动命中时匹配"
             )
@@ -228,7 +227,7 @@ object WatchEngine {
         var used = 0
         for (kw in cfg.keywords) {
             if (used >= MAX_STREAM_KEYWORDS) {
-                log(Log.INFO, "关键词拉流已达单轮上限 " + MAX_STREAM_KEYWORDS + " 个，其余留到下一轮")
+                watchLog(sModule, Log.INFO, "关键词拉流已达单轮上限 " + MAX_STREAM_KEYWORDS + " 个，其余留到下一轮")
                 break
             }
             if (kw.startsWith("regex:")) {
@@ -238,7 +237,7 @@ object WatchEngine {
             val key = "kw:" + kw.lowercase(Locale.getDefault())
             val items = WatchFetcher.fetchKeywordPosts(kw, WatchFetcher.FETCH_LIMIT)
             if (WatchFetcher.throttled()) {
-                log(
+                watchLog(sModule, 
                     Log.WARN,
                     "接口限流，本轮停止关键词拉流（" +
                         (WatchFetcher.throttledRemainingMs() / 1000L) + " 秒后恢复）"
@@ -250,7 +249,7 @@ object WatchEngine {
                     WatchSeen.markNew(it.linkId)
                 }
                 WatchSeen.markBaselined(key)
-                log(Log.INFO, "关键词「" + kw + "」首轮基线：登记 " + items.size + " 条，不推送（下次起只推新增）")
+                watchLog(sModule, Log.INFO, "关键词「" + kw + "」首轮基线：登记 " + items.size + " 条，不推送（下次起只推新增）")
                 sleep(800)
                 continue
             }
@@ -270,7 +269,7 @@ object WatchEngine {
             val key = "topic:" + (if (id != null) id else name)
             val items = WatchFetcher.fetchTopicPosts(id, name, WatchFetcher.FETCH_LIMIT)
             if (WatchFetcher.throttled()) {
-                log(
+                watchLog(sModule, 
                     Log.WARN,
                     "接口限流，本轮停止话题拉流（" +
                         (WatchFetcher.throttledRemainingMs() / 1000L) + " 秒后恢复）"
@@ -282,7 +281,7 @@ object WatchEngine {
                     WatchSeen.markNew(it.linkId)
                 }
                 WatchSeen.markBaselined(key)
-                log(Log.INFO, "话题「" + name + "」首轮基线：登记 " + items.size + " 条，不推送（下次起只推新增）")
+                watchLog(sModule, Log.INFO, "话题「" + name + "」首轮基线：登记 " + items.size + " 条，不推送（下次起只推新增）")
                 sleep(800)
                 continue
             }
@@ -305,7 +304,7 @@ object WatchEngine {
         try {
             pool().execute { debugPushInternal(module, activity, ctx, limit) }
         } catch (t: Throwable) {
-            log(Log.WARN, "调试推送提交失败: " + t)
+            watchLog(sModule, Log.WARN, "调试推送提交失败: " + t)
             toast(activity, "调试推送提交失败：" + t)
         }
     }
@@ -320,7 +319,7 @@ object WatchEngine {
                 return
             }
             if (!HttpBridge.ready()) {
-                log(Log.WARN, "调试推送：HTTP 客户端尚未捕获（先在小黑盒里刷新一次信息流）")
+                watchLog(sModule, Log.WARN, "调试推送：HTTP 客户端尚未捕获（先在小黑盒里刷新一次信息流）")
                 toast(activity, "网络栈未就绪：先在小黑盒里刷新一次信息流再试")
                 return
             }
@@ -333,7 +332,7 @@ object WatchEngine {
                 if (uid == null) {
                     continue
                 }
-                log(Log.INFO, "调试推送：拉取 userid=" + uid)
+                watchLog(sModule, Log.INFO, "调试推送：拉取 userid=" + uid)
                 for (it in WatchFetcher.fetchUserPosts(uid, WatchFetcher.FETCH_LIMIT)) {
                     if (it.authorId != null && it.authorId.isNotEmpty() && uid != it.authorId) {
                         continue
@@ -351,7 +350,7 @@ object WatchEngine {
                 sleep(500)
             }
             if (found.isEmpty()) {
-                log(Log.WARN, "调试推送：没取到任何帖子（检查日志里的 HTTP 状态与响应片段）")
+                watchLog(sModule, Log.WARN, "调试推送：没取到任何帖子（检查日志里的 HTTP 状态与响应片段）")
                 toast(activity, "没取到帖子，详见模块日志")
                 return
             }
@@ -360,7 +359,7 @@ object WatchEngine {
                 found = ArrayList(found.subList(0, limit))
             }
             for (it in found) {
-                log(
+                watchLog(sModule, 
                     Log.INFO, "调试推送：" + it.displayTitle() +
                         "（" + (if (it.createAt > 0) crateTime(it.createAt) else "无时间") + "）"
                 )
@@ -392,7 +391,7 @@ object WatchEngine {
             }
             toast(activity, "已推送 " + found.size + " 条（详见模块日志）")
         } catch (t: Throwable) {
-            log(Log.WARN, "调试推送失败: " + t)
+            watchLog(sModule, Log.WARN, "调试推送失败: " + t)
             toast(activity, "调试推送失败：" + t)
         }
     }
@@ -406,17 +405,8 @@ object WatchEngine {
     }
 
     private fun toast(activity: Activity?, msg: String) {
-        if (activity == null) {
-            return
-        }
-        activity.runOnUiThread {
-            try {
-                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
-            } catch (ignored: Throwable) {
-            }
-        }
+        showToast(activity, msg, long = true)
     }
-
 
     @JvmStatic
     fun onFeedJson(elem: Any?) {
@@ -469,24 +459,24 @@ object WatchEngine {
             val now = System.currentTimeMillis() / 1000L
             if (ts > 0 && now - ts > cfg.windowSeconds()) {
                 WatchSeen.markNew(linkId)
-                log(Log.INFO, "跳过过期帖（" + (now - ts) / 86400 + " 天前）：" + nz(title))
+                watchLog(sModule, Log.INFO, "跳过过期帖（" + (now - ts) / 86400 + " 天前）：" + nz(title))
                 return
             }
             if (ts <= 0) {
                 WatchSeen.markNew(linkId)
-                log(Log.WARN, "跳过无发布时间的帖子：" + nz(title))
+                watchLog(sModule, Log.WARN, "跳过无发布时间的帖子：" + nz(title))
                 return
             }
             val feedKey = "feed:" + nz(authorId)
             if (hitUser != null && !WatchSeen.isBaselined(feedKey)) {
                 WatchSeen.markBaselined(feedKey)
                 WatchSeen.markNew(linkId)
-                log(Log.INFO, "「" + hitUser + "」信息流首轮基线，登记不推送")
+                watchLog(sModule, Log.INFO, "「" + hitUser + "」信息流首轮基线，登记不推送")
                 return
             }
             if (!allowFeedPush()) {
                 WatchSeen.markNew(linkId)
-                log(Log.INFO, "被动命中触发频率限制，本条转为静默：" + nz(title))
+                watchLog(sModule, Log.INFO, "被动命中触发频率限制，本条转为静默：" + nz(title))
                 return
             }
             if (!WatchSeen.markNew(linkId)) {
@@ -496,13 +486,12 @@ object WatchEngine {
                 linkId, nz(title), nz(desc), nz(authorId), nz(authorName),
                 ts, if (hitUser != null) "user" else "keyword", hitUser
             )
-            log(Log.INFO, "信息流命中（" + (if (hitUser != null) "关注" else "关键词") + "）：" + item.displayTitle())
+            watchLog(sModule, Log.INFO, "信息流命中（" + (if (hitUser != null) "关注" else "关键词") + "）：" + item.displayTitle())
             output(cfg, item, true)
         } catch (t: Throwable) {
-            log(Log.WARN, "信息流命中检查异常: " + t)
+            watchLog(sModule, Log.WARN, "信息流命中检查异常: " + t)
         }
     }
-
 
     const val MAX_PUSH_PER_CHECK = 5
 
@@ -562,17 +551,17 @@ object WatchEngine {
                 try {
                     WatchOutput.notifyPost(pickContext(), it)
                 } catch (t: Throwable) {
-                    log(Log.WARN, "通知失败: " + t)
+                    watchLog(sModule, Log.WARN, "通知失败: " + t)
                 }
             }
             if (cfg.pushEnabled) {
                 val n = WatchOutput.pushAll(cfg, it)
-                log(Log.INFO, "第三方推送完成，成功 " + n + " 个渠道：" + it.displayTitle())
+                watchLog(sModule, Log.INFO, "第三方推送完成，成功 " + n + " 个渠道：" + it.displayTitle())
             }
         }
         sLastResult = from + "：候选 " + items.size + " 条（超窗 " + tooOld + "、无时间 " + noTime +
             "、未提醒 " + over + "），提醒 " + fresh.size + " 条"
-        log(Log.INFO, sLastResult)
+        watchLog(sModule, Log.INFO, sLastResult)
     }
 
     private fun output(cfg: WatchConfig, item: WatchItem, fromFeed: Boolean) {
@@ -580,7 +569,7 @@ object WatchEngine {
             try {
                 WatchOutput.notifyPost(pickContext(), item)
             } catch (t: Throwable) {
-                log(Log.WARN, "通知失败: " + t)
+                watchLog(sModule, Log.WARN, "通知失败: " + t)
             }
         }
         if (cfg.banner) {
@@ -591,7 +580,7 @@ object WatchEngine {
         }
         if (cfg.pushEnabled) {
             val n = WatchOutput.pushAll(cfg, item)
-            log(Log.INFO, "第三方推送完成，成功 " + n + " 个渠道")
+            watchLog(sModule, Log.INFO, "第三方推送完成，成功 " + n + " 个渠道")
         }
     }
 
@@ -603,7 +592,6 @@ object WatchEngine {
         val m = sModule
         return if (m != null) App.resolveAppContext() else null
     }
-
 
     private fun matchUser(cfg: WatchConfig, authorId: String?): String? {
         if (authorId == null || authorId.isEmpty()) {
@@ -655,7 +643,6 @@ object WatchEngine {
 
     private fun displayName(raw: String?): String = if (raw == null) "" else raw.trim()
 
-
     private fun jsonFirstObject(jsonObj: Any?, vararg keys: String): Any? {
         for (k in keys) {
             val v = jsonGet(jsonObj, k)
@@ -691,7 +678,6 @@ object WatchEngine {
         return null
     }
 
-
     private const val MAX_FEED_PUSH_PER_MINUTE = 3
     private const val FEED_BURST_WINDOW_MS = 60_000L
     private val FEED_LOCK = Any()
@@ -712,7 +698,6 @@ object WatchEngine {
             return true
         }
     }
-
 
     private val TIME_KEYS = arrayOf(
         "create_at", "create_time", "createAt", "publish_time", "publish_at",
@@ -755,20 +740,12 @@ object WatchEngine {
 
     private fun nz(s: String?): String = if (s == null) "" else s
 
-    private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()
 
     private fun sleep(ms: Long) {
         try {
             Thread.sleep(ms)
         } catch (ignored: InterruptedException) {
             Thread.currentThread().interrupt()
-        }
-    }
-
-    private fun log(level: Int, msg: String) {
-        val m = sModule
-        if (m != null) {
-            m.logd(level, MainModule.TAG, "[动态推送] " + msg)
         }
     }
 

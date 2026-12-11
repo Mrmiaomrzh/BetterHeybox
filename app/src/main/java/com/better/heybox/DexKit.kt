@@ -29,20 +29,11 @@ import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.ClassMatcher
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 
-   
-                                   
-  
-                                                         
-                                                                
-                                                
-                         
-   
 object DexKit {
 
     private val TAG = MainModule.TAG
     private const val KEY_PREFIX = "dexkit."
 
-                          
     private const val LEGACY_PREFS_PREFIX = "targets_"
     private const val LEGACY_FILE = "bh_dexkit_dialog_cache.txt"
 
@@ -54,7 +45,6 @@ object DexKit {
     @Volatile
     private var sLegacyCleaned = false
 
-                                                
     @JvmStatic
     fun fingerprint(context: Context?): String? {
         val ctx = context ?: App.resolveAppContext() ?: return null
@@ -93,7 +83,6 @@ object DexKit {
     @JvmName("encode")
     internal fun encode(fingerprint: String, payload: String): String = fingerprint + "\n" + payload
 
-                      
     @JvmStatic
     @JvmName("decode")
     internal fun decode(raw: String?, fingerprint: String): String? {
@@ -108,7 +97,6 @@ object DexKit {
         return if (nl < 0) "" else raw.substring(nl + 1)
     }
 
-                                                                          
     @JvmStatic
     fun apkPath(context: Context?, cl: ClassLoader?): String? {
         try {
@@ -142,7 +130,6 @@ object DexKit {
         return if (File(guess).exists()) guess else null
     }
 
-                                                          
     @JvmStatic
     @Throws(Throwable::class)
     fun <T> scan(apkPath: String, cl: ClassLoader, block: (Scanner) -> T): T {
@@ -158,7 +145,6 @@ object DexKit {
         }
     }
 
-                                                        
     class Scanner internal constructor(
         private val bridge: DexKitBridge,
         private val cl: ClassLoader
@@ -170,7 +156,6 @@ object DexKit {
             }
         }
 
-                                                       
         fun methodsUsingStrings(
             strings: List<String>, minParams: Int, maxParams: Int, packages: Array<String>
         ): List<Method> {
@@ -192,7 +177,6 @@ object DexKit {
             return out
         }
 
-                                                 
         fun classesUsingStrings(strings: List<String>, packages: Array<String>): List<Class<*>> {
             var query = FindClass.create().matcher(ClassMatcher.create().usingStrings(strings))
             if (packages.isNotEmpty()) {
@@ -265,13 +249,6 @@ object DexKit {
         "com.max.xiaoheihe.MainActivity"
     )
 
-       
-                                                            
-      
-                                                             
-                                                       
-                                       
-       
     object Progress {
 
         private val TAG = MainModule.TAG
@@ -290,7 +267,6 @@ object DexKit {
             @Volatile
             internal var detail: String? = null
 
-                                                    
             fun step(done: Int, detail: String?) {
                 if (!enabled) {
                     return
@@ -312,7 +288,6 @@ object DexKit {
         private val TASKS = CopyOnWriteArrayList<Task>()
         private val MAIN = Handler(Looper.getMainLooper())
 
-                      
         private var sActivity: WeakReference<Activity>? = null
         private var sDialog: Dialog? = null
         private var sDialogOwner: WeakReference<Activity>? = null
@@ -386,10 +361,10 @@ object DexKit {
             }
             val activity = sActivity?.get()
             if (!usable(activity)) {
-                                            
+
                 return
             }
-            val act = activity!!
+            val act = activity ?: return
             val module = MainModule.get()
             if (module == null) {
                 showFallback(act)
@@ -462,7 +437,7 @@ object DexKit {
             d.setCanceledOnTouchOutside(false)
             d.setOnDismissListener {
                 if (!sClosingSelf) {
-                                          
+
                     sHiddenByUser = true
                 }
                 if (sDialog === d) {
@@ -487,7 +462,7 @@ object DexKit {
             if (textColor != 0) {
                 detail.setTextColor(textColor)
             }
-                       
+
             detail.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             box.addView(detail)
 
@@ -548,7 +523,7 @@ object DexKit {
                 bind()
                 return
             }
-                              
+
             sHiddenByUser = false
             val d = sDialog ?: return
             sDetail?.text = "适配完成"
@@ -600,7 +575,7 @@ object DexKit {
                 }
 
                 override fun onActivityPaused(activity: Activity) {
-                                              
+
                     if (sDialogOwner?.get() === activity) {
                         closeDialog()
                     }
@@ -623,7 +598,6 @@ object DexKit {
             }
         }
 
-                                                                
         private fun findResumedActivity(): Activity? {
             return try {
                 val at = Class.forName("android.app.ActivityThread")

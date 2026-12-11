@@ -77,7 +77,6 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_SHARE_CHANNEL = "daily_task_channel_type"
     const val KEY_DAILY_TASK_BACK_HOME = "daily_task_back_home"
 
-
     const val KEY_MY_TASK_ENABLED = "my_task_enabled"
 
     const val KEY_MY_TASK_AUTO_POST = "my_task_auto_post"
@@ -160,6 +159,8 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_POST_MIN_LIKE = "post_min_like"
     const val KEY_POST_MIN_COMMENT = "post_min_comment"
     const val KEY_POST_MIN_FAVOUR = "post_min_favour"
+    const val KEY_TIME_FORMAT = "time_format"
+    const val KEY_TIME_PATTERN = "time_pattern"
     const val KEY_GLASS_TAB_SELECT_COLOR = "glass_tab_select_color"
     const val KEY_GLASS_TAB_SELECT_ALPHA = "glass_tab_select_alpha"
     const val KEY_GLASS_TAB_ORDER = "glass_tab_order"
@@ -264,122 +265,118 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_WATCH_BASELINED = "watch_baselined"
 
         @JvmField
-        val BOOLEAN_DEFAULTS: MutableMap<String, Boolean> = buildBooleanDefaults()
-
-        private fun buildBooleanDefaults(): MutableMap<String, Boolean> {
-            val m = LinkedHashMap<String, Boolean>()
-            m.put(KEY_OPEN_SCREEN, true);
-            m.put(KEY_FEED_AD, true);
-            m.put(KEY_BUBBLE_AD, true);
-            m.put(KEY_CORNER_AD, true);
-            m.put(KEY_PROMOTE_AD, true);
-            m.put(KEY_BLOCK_BOTTOM_TAB_UPDATE, false);
-            m.put(KEY_HIDE_TAB_HOME, false);
-            m.put(KEY_HIDE_TAB_HOT, false);
-            m.put(KEY_HIDE_TAB_GAME, false);
-            m.put(KEY_HIDE_ADD, false);
-            m.put(KEY_COPY_POST, true);
-            m.put(KEY_CUSTOM_TEXT_SELECT, false);
-            m.put(KEY_COMMENT_FREE_COPY, true);
-            m.put(KEY_COMMENT_REPLY_PANEL, true);
-            m.put(KEY_COMMENT_BATCH_IMAGES, false);
-            m.put(KEY_POST_BATCH_IMAGES, false);
-            m.put(KEY_VIEWER_BATCH_IMAGES, false);
-            m.put(KEY_POST_IMAGE_SAVE_BUTTON, false);
-            m.put(KEY_SEARCH_HIDE_BANNER, false);
-            m.put(KEY_SEARCH_HIDE_DISCOVER, false);
-            m.put(KEY_SEARCH_HIDE_HOT_RANK, false);
-            m.put(KEY_GAME_LIB_HIDE_BANNER, false);
-            m.put(KEY_GAME_LIB_HIDE_MENU, false);
-            m.put(KEY_GAME_LIB_HIDE_SECTIONS, false);
-            m.put(KEY_SYSTEM_SHARE, true);
-            m.put(KEY_VIDEO_DOWNLOAD, true);
-            m.put(KEY_VIDEO_TO_MP4, true);
-            m.put(KEY_SCREENSHOT_ENABLED, true);
-            m.put(KEY_SCREENSHOT_HIDE_TAGS, true);
-            m.put(KEY_SCREENSHOT_HIDE_TIMESTAMPS, false);
-            m.put(KEY_SCREENSHOT_HIDE_ACTIONS, true);
-            m.put(KEY_SCREENSHOT_ADD_WATERMARK, false);
-            m.put(KEY_SCREENSHOT_WATERMARK_LEFT, false);
-            m.put(KEY_SCREENSHOT_QRCODE, false);
-            m.put(KEY_SHARE_CARD_DECOR, false);
-            m.put(KEY_SHARE_CARD_WATERMARK, false);
-            m.put(KEY_SHARE_CARD_HIDE_LEVEL, false);
-            m.put(KEY_SHARE_CARD_HIDE_TIME, false);
-            m.put(KEY_SHARE_CARD_HIDE_LIKE, false);
-            m.put(KEY_SHARE_CARD_HIDE_BADGE, false);
-            m.put(KEY_SHARE_CARD_HIDE_AVATAR_FRAME, false);
-            m.put(KEY_SHARE_CARD_SUB_MAIN_ONLY, false);
-            m.put(KEY_SCREENSHOT_HIDE_IRRELEVANT, true);
-            m.put(KEY_SCREENSHOT_HIDE_CLOSE, true);
-            m.put(KEY_SCREENSHOT_HIDE_FOLLOW, true);
-            m.put(KEY_SCREENSHOT_HIDE_LIKE_COUNT, true);
-            m.put(KEY_SCREENSHOT_HIDE_IMAGE_COUNT, true);
-            m.put(KEY_PURIFY_SHARE_LINK, true);
-            m.put(KEY_BROWSER_REDIRECT, false);
-            m.put(KEY_BROWSER_REDIRECT_KNOWN, false);
-            m.put(KEY_WEB_LOG, false);
-            m.put(KEY_BLOCK_UPDATE, false);
-            m.put(KEY_DAILY_TASK_ENABLED, false);
-            m.put(KEY_DAILY_TASK_BACK_HOME, true);
-            m.put(KEY_MY_TASK_ENABLED, false);
-            m.put(KEY_MY_TASK_AUTO_POST, false);
-            m.put(KEY_MY_TASK_AUTO_WARNED, false);
-            m.put(KEY_MY_TASK_URGENT_ONLY, true);
-            m.put(KEY_MY_TASK_DELETE_AFTER, true);
-            m.put(KEY_MY_TASK_CLAIM, true);
-            m.put(KEY_SCAN_SHORTCUT, false);
-            m.put(KEY_FAKE_NOTIFICATION, false);
-            m.put(KEY_LOG, false);
-            m.put(KEY_WEBVIEW_DEVTOOLS, false);
-            m.put(KEY_LIQUID_GLASS, true);
-            m.put(KEY_GLASS_IMMERSIVE, true);
-            m.put(KEY_GLASS_ADAPTIVE, true);
-            m.put(KEY_GLASS_FIT_TABS, false);
-            m.put(KEY_GLASS_SEARCH_IN_BAR, false);
-            m.put(KEY_SINGLE_COLUMN_FEED, false);
-            m.put(KEY_POST_AI_ENABLED, false);
-            m.put(KEY_POST_NO_LEVEL, false);
-            m.put(KEY_BLOCK_VIDEO_POST, false);
-            m.put(KEY_HOST_HIDE_CY, true);
-            m.put(KEY_BLOCK_CY_COMMENT, false);
-            m.put(KEY_CY_KEEP_FIRST, false);
-            m.put(KEY_BLOCK_GAME_RELAY, false);
-            m.put(KEY_RELAY_IGNORE_EMOJI, false);
-            m.put(KEY_FEED_REFRESH_UNDO, false);
-            m.put(KEY_FEED_KEEP_PREVIOUS, false);
-            m.put(KEY_FLOW_DIAGNOSE, false);
-            m.put(KEY_VERBOSE_LOG, false);
-            m.put(KEY_POST_DETAIL_CLEAN, false);
-            m.put(KEY_POST_DETAIL_TOPIC_NO_CLICK, false);
-            m.put(KEY_POST_DETAIL_TOPIC_HIDE, false);
-            m.put(KEY_FAKE_USAGE_ACCESS, false);
-            m.put(KEY_FAKE_USAGE_EMPTY_DATA, false);
-            m.put(KEY_FAVOUR_AUTO_CLEAN, false);
-            m.put(KEY_HIDE_MSG_DOT, false);
-            m.put(KEY_HIDE_MSG_BADGE, false);
-            m.put(KEY_DISCLAIMER_ACCEPTED, false);
-            m.put(KEY_TARGET_HINT_VISIBLE, true);
-            m.put(KEY_DEBUG_NO_DOWNGRADE, false);
-            m.put(KEY_TRACKER_BLOCK_LOGS, false);
-            m.put(KEY_TRACKER_BLOCK_RISK, false);
-            m.put(KEY_WATCH_ENABLED, false);
-            m.put(KEY_WATCH_BANNER, true);
-            m.put(KEY_WATCH_NOTIFY, true);
-            m.put(KEY_WATCH_PUSH_ENABLED, false);
-            m.put(KEY_WATCH_TITLE_ONLY, false);
-            m.put(KEY_WATCH_STREAM_FETCH, false);
-            m.put(KEY_POST_FILTER_SKIP_SEARCH, true);
-            m.put(KEY_POST_FILTER_SKIP_FOLLOW, true);
-            m.put(KEY_POST_FILTER_FOLLOW_BLOCK, false);
-            m.put(KEY_POST_FILTER_HOME_FOLLOW_BLOCK, false);
-            m.put(KEY_IMAGE_AUTO_ORIGINAL, false);
-            m.put(KEY_COMMENT_AUTO_EXPAND, false);
-            m.put(KEY_SCREENSHOT_SHARE_NO_SAVE, true);
-            m.put(KEY_IMAGE_SHARE_NO_SAVE, true);
-            m.put(KEY_EXPRESSION_EXPORT, true);
-            return m
-        }
+        val booleanDefaults: Map<String, Boolean> = mapOf(
+            KEY_OPEN_SCREEN to true,
+            KEY_FEED_AD to true,
+            KEY_BUBBLE_AD to true,
+            KEY_CORNER_AD to true,
+            KEY_PROMOTE_AD to true,
+            KEY_BLOCK_BOTTOM_TAB_UPDATE to false,
+            KEY_HIDE_TAB_HOME to false,
+            KEY_HIDE_TAB_HOT to false,
+            KEY_HIDE_TAB_GAME to false,
+            KEY_HIDE_ADD to false,
+            KEY_COPY_POST to true,
+            KEY_CUSTOM_TEXT_SELECT to false,
+            KEY_COMMENT_FREE_COPY to true,
+            KEY_COMMENT_REPLY_PANEL to true,
+            KEY_COMMENT_BATCH_IMAGES to false,
+            KEY_POST_BATCH_IMAGES to false,
+            KEY_VIEWER_BATCH_IMAGES to false,
+            KEY_POST_IMAGE_SAVE_BUTTON to false,
+            KEY_SEARCH_HIDE_BANNER to false,
+            KEY_SEARCH_HIDE_DISCOVER to false,
+            KEY_SEARCH_HIDE_HOT_RANK to false,
+            KEY_GAME_LIB_HIDE_BANNER to false,
+            KEY_GAME_LIB_HIDE_MENU to false,
+            KEY_GAME_LIB_HIDE_SECTIONS to false,
+            KEY_SYSTEM_SHARE to true,
+            KEY_VIDEO_DOWNLOAD to true,
+            KEY_VIDEO_TO_MP4 to true,
+            KEY_SCREENSHOT_ENABLED to true,
+            KEY_SCREENSHOT_HIDE_TAGS to true,
+            KEY_SCREENSHOT_HIDE_TIMESTAMPS to false,
+            KEY_SCREENSHOT_HIDE_ACTIONS to true,
+            KEY_SCREENSHOT_ADD_WATERMARK to false,
+            KEY_SCREENSHOT_WATERMARK_LEFT to false,
+            KEY_SCREENSHOT_QRCODE to false,
+            KEY_SHARE_CARD_DECOR to false,
+            KEY_SHARE_CARD_WATERMARK to false,
+            KEY_SHARE_CARD_HIDE_LEVEL to false,
+            KEY_SHARE_CARD_HIDE_TIME to false,
+            KEY_SHARE_CARD_HIDE_LIKE to false,
+            KEY_SHARE_CARD_HIDE_BADGE to false,
+            KEY_SHARE_CARD_HIDE_AVATAR_FRAME to false,
+            KEY_SHARE_CARD_SUB_MAIN_ONLY to false,
+            KEY_SCREENSHOT_HIDE_IRRELEVANT to true,
+            KEY_SCREENSHOT_HIDE_CLOSE to true,
+            KEY_SCREENSHOT_HIDE_FOLLOW to true,
+            KEY_SCREENSHOT_HIDE_LIKE_COUNT to true,
+            KEY_SCREENSHOT_HIDE_IMAGE_COUNT to true,
+            KEY_PURIFY_SHARE_LINK to true,
+            KEY_BROWSER_REDIRECT to false,
+            KEY_BROWSER_REDIRECT_KNOWN to false,
+            KEY_WEB_LOG to false,
+            KEY_BLOCK_UPDATE to false,
+            KEY_DAILY_TASK_ENABLED to false,
+            KEY_DAILY_TASK_BACK_HOME to true,
+            KEY_MY_TASK_ENABLED to false,
+            KEY_MY_TASK_AUTO_POST to false,
+            KEY_MY_TASK_AUTO_WARNED to false,
+            KEY_MY_TASK_URGENT_ONLY to true,
+            KEY_MY_TASK_DELETE_AFTER to true,
+            KEY_MY_TASK_CLAIM to true,
+            KEY_SCAN_SHORTCUT to false,
+            KEY_FAKE_NOTIFICATION to false,
+            KEY_LOG to false,
+            KEY_WEBVIEW_DEVTOOLS to false,
+            KEY_LIQUID_GLASS to true,
+            KEY_GLASS_IMMERSIVE to true,
+            KEY_GLASS_ADAPTIVE to true,
+            KEY_GLASS_FIT_TABS to false,
+            KEY_GLASS_SEARCH_IN_BAR to false,
+            KEY_SINGLE_COLUMN_FEED to false,
+            KEY_POST_AI_ENABLED to false,
+            KEY_POST_NO_LEVEL to false,
+            KEY_BLOCK_VIDEO_POST to false,
+            KEY_HOST_HIDE_CY to true,
+            KEY_BLOCK_CY_COMMENT to false,
+            KEY_CY_KEEP_FIRST to false,
+            KEY_BLOCK_GAME_RELAY to false,
+            KEY_RELAY_IGNORE_EMOJI to false,
+            KEY_FEED_REFRESH_UNDO to false,
+            KEY_FEED_KEEP_PREVIOUS to false,
+            KEY_FLOW_DIAGNOSE to false,
+            KEY_VERBOSE_LOG to false,
+            KEY_POST_DETAIL_CLEAN to false,
+            KEY_POST_DETAIL_TOPIC_NO_CLICK to false,
+            KEY_POST_DETAIL_TOPIC_HIDE to false,
+            KEY_FAKE_USAGE_ACCESS to false,
+            KEY_FAKE_USAGE_EMPTY_DATA to false,
+            KEY_FAVOUR_AUTO_CLEAN to false,
+            KEY_HIDE_MSG_DOT to false,
+            KEY_HIDE_MSG_BADGE to false,
+            KEY_DISCLAIMER_ACCEPTED to false,
+            KEY_TARGET_HINT_VISIBLE to true,
+            KEY_DEBUG_NO_DOWNGRADE to false,
+            KEY_TRACKER_BLOCK_LOGS to false,
+            KEY_TRACKER_BLOCK_RISK to false,
+            KEY_WATCH_ENABLED to false,
+            KEY_WATCH_BANNER to true,
+            KEY_WATCH_NOTIFY to true,
+            KEY_WATCH_PUSH_ENABLED to false,
+            KEY_WATCH_TITLE_ONLY to false,
+            KEY_WATCH_STREAM_FETCH to false,
+            KEY_POST_FILTER_SKIP_SEARCH to true,
+            KEY_POST_FILTER_SKIP_FOLLOW to true,
+            KEY_POST_FILTER_FOLLOW_BLOCK to false,
+            KEY_POST_FILTER_HOME_FOLLOW_BLOCK to false,
+            KEY_IMAGE_AUTO_ORIGINAL to false,
+            KEY_COMMENT_AUTO_EXPAND to false,
+            KEY_SCREENSHOT_SHARE_NO_SAVE to true,
+            KEY_IMAGE_SHARE_NO_SAVE to true,
+            KEY_EXPRESSION_EXPORT to true
+        )
 
         @Volatile private var sService: XposedService? = null
 

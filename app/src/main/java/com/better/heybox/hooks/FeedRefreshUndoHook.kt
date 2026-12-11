@@ -11,18 +11,6 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 
-
-
-
-
-
-
-
-
-
-
-
-
 class FeedRefreshUndoHook(private val module: MainModule) {
 
     private data class RefreshSnapshot(val state: Any, val hasNewItems: Boolean)
@@ -33,11 +21,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
         val oldCount: Int,
         val at: Long
     )
-
-
-
-
-
 
     private data class CopyLayout(
         val method: Method,
@@ -144,7 +127,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
                             chain.proceed(copy)
                         } catch (t: Throwable) {
 
-
                             pendingScroll = null
                             module.logd(Log.WARN, MainModule.TAG, "首页刷新合并失败，回退原参数: " + t)
                             chain.proceed()
@@ -204,8 +186,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
                 }
                 undo = true
             }
-
-
 
             if (canKeep) {
                 cache = installCacheHook(cl, copyLayout, uiState, getItems, getLastLoaded)
@@ -323,8 +303,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
             val attach = findInstanceMethod(controller, "onAttachedToRecyclerView", 1)
             val detach = findInstanceMethod(controller, "onDetachedFromRecyclerView", 1)
 
-
-
             val build = findInstanceMethod(controller, "buildModels", 1) {
                 it.parameterTypes[0] == List::class.java
             }
@@ -396,7 +374,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
         }
         val tip = findTipIndex(list)
 
-
         if (tip >= 0 && tip == pending.newCount) {
             pendingScroll = null
             return true
@@ -452,7 +429,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
         val end = when {
             tip > 0 -> tip
 
-
             items.size > MAX_CACHED_ITEMS -> MAX_CACHED_ITEMS
             else -> return null
         }
@@ -490,7 +466,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
             args[0] = state
             for (index in 1..copyLayout.fieldCount) {
 
-
                 args[index] = when (copy.parameterTypes[index]) {
                     java.lang.Boolean.TYPE -> false
                     java.lang.Long.TYPE -> 0L
@@ -498,7 +473,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
                     else -> null
                 }
             }
-
 
             var mask = (1 shl copyLayout.fieldCount) - 1
             for ((index, value) in fields) {
@@ -511,7 +485,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
             args[maskIndex] = mask
             args[markerIndex] = null
             val result = copy.invoke(null, *args) ?: return null
-
 
             val resultItems = getItems.invoke(result) as? List<*> ?: return null
             val expectedItems = fields[copyLayout.feedsIndex]
@@ -614,10 +587,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
         private const val COLD_START_WINDOW_MS = 20000L
         private const val COLD_START_SETTLE_MS = 500L
 
-
-
-
-
         private fun resolveCopyLayout(uiState: Class<*>, listCls: Class<*>): CopyLayout? {
             val layouts = uiState.declaredMethods.mapNotNull { method ->
                 if (method.name != "copy" + "$" + "default" ||
@@ -652,10 +621,6 @@ class FeedRefreshUndoHook(private val module: MainModule) {
                 null
             }
         }
-
-
-
-
 
         private fun findInstanceMethod(
             clazz: Class<*>, name: String, paramCount: Int,

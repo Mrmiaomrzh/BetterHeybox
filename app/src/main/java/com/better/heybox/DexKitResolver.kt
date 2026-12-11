@@ -254,7 +254,7 @@ object DexKitResolver {
             ) {
                 return 3
             }
-        } else if (ps.size == 0 && m.returnType == dialogClass) {
+        } else if (ps.isEmpty() && m.returnType == dialogClass) {
             return 4
         }
         return 0

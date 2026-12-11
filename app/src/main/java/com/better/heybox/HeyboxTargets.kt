@@ -11,7 +11,6 @@ import com.better.heybox.hooks.FakeUsageAccessHook
 import com.better.heybox.hooks.GameLibraryCleanHook
 import com.better.heybox.hooks.PromoteDetector
 
-
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.ArrayList
@@ -32,7 +31,6 @@ class HeyboxTargets private constructor() {
     fun interface MethodHook {
         fun hook(method: Method)
     }
-
 
     fun interface HitProbe {
         fun attach(method: Method, onHit: Runnable)
@@ -95,9 +93,7 @@ class HeyboxTargets private constructor() {
 
         private const val CACHE_NS = "targets"
 
-
         private const val PROBE_PREF = "targets.probe"
-
 
         private const val MISS_LIMIT = 5
 
@@ -127,15 +123,11 @@ class HeyboxTargets private constructor() {
         private val PENDING = ConcurrentHashMap<String, MutableList<MethodHook>>()
         private val HOOKED: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-
         private val PROBED: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
 
         private val HIT: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-
         private val ARMED: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
 
         private val PROBE_ATTACHED: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -226,10 +218,10 @@ class HeyboxTargets private constructor() {
                     continue
                 }
                 val hit = resolveCandidates(target)
-                if (!hit.isEmpty()) {
+                if (hit.isNotEmpty()) {
                     RESOLVED.put(target.key, hit)
                     SOURCE.put(target.key, "候选")
-                } else if (target.methodAnchors.size > 0 || target.classAnchors.size > 0) {
+                } else if (target.methodAnchors.isNotEmpty() || target.classAnchors.isNotEmpty()) {
                     missing.add(target)
                 }
             }
@@ -238,7 +230,7 @@ class HeyboxTargets private constructor() {
                 writeCache(sCacheKey)
             }
             LOG("目标解析完成: " + summary())
-            if (!missing.isEmpty()) {
+            if (missing.isNotEmpty()) {
                 val todo = missing
                 val generation = sGeneration
                 executor().execute { scanWithDexKit(todo, generation) }
@@ -417,11 +409,6 @@ class HeyboxTargets private constructor() {
             }
         }
 
-
-
-
-
-
         private fun noteHit(key: String) {
             if (!PROBED.contains(key) || !HIT.add(key)) {
                 return
@@ -445,7 +432,6 @@ class HeyboxTargets private constructor() {
                 writeMissCounts(cacheKey)
             }
         }
-
 
         private fun applyMissCounts(cacheKey: String): Boolean {
             synchronized(PROBE_LOCK) {
@@ -482,7 +468,6 @@ class HeyboxTargets private constructor() {
         private fun writeMissCounts(cacheKey: String) {
             HeyboxPrefs.setString(PROBE_PREF, formatMissCounts(cacheKey, MISS_COUNTS))
         }
-
 
         @JvmStatic
         @JvmName("parseMissCounts")
@@ -530,7 +515,7 @@ class HeyboxTargets private constructor() {
                 try {
                     val cls = Class.forName(name, false, cl)
                     val hit = match(cls, target, true)
-                    if (!hit.isEmpty()) {
+                    if (hit.isNotEmpty()) {
                         return hit
                     }
                 } catch (ignored: Throwable) {
@@ -550,7 +535,7 @@ class HeyboxTargets private constructor() {
                 if (Modifier.isAbstract(method.modifiers)) {
                     continue
                 }
-                if (useNames && target.methods.size > 0 && !contains(target.methods, method.name)) {
+                if (useNames && target.methods.isNotEmpty() && !contains(target.methods, method.name)) {
                     continue
                 }
                 val count = method.parameterCount
@@ -571,7 +556,7 @@ class HeyboxTargets private constructor() {
 
         private fun matchWithFallback(cls: Class<*>, target: Target): MutableList<Method> {
             val strict = match(cls, target, true)
-            if (!strict.isEmpty()) {
+            if (strict.isNotEmpty()) {
                 return strict
             }
             if (!target.allowRelaxed) {
@@ -621,7 +606,7 @@ class HeyboxTargets private constructor() {
                         val hit = LinkedHashMap<String, Method>()
                         collectByMethodAnchors(scanner, target, hit)
                         collectByClassAnchors(scanner, target, hit)
-                        if (!hit.isEmpty()) {
+                        if (hit.isNotEmpty()) {
                             found.put(target.key, ArrayList(hit.values))
                         }
                     }
@@ -662,7 +647,7 @@ class HeyboxTargets private constructor() {
             target: Target,
             out: LinkedHashMap<String, Method>
         ) {
-            if (target.methodAnchors.size == 0) {
+            if (target.methodAnchors.isEmpty()) {
                 return
             }
             try {
@@ -670,7 +655,7 @@ class HeyboxTargets private constructor() {
                     Arrays.asList(*target.methodAnchors), target.minParams, target.maxParams, SEARCH_PACKAGES
                 )
                 for (method in found) {
-                    if (target.methods.size > 0 && !contains(target.methods, method.name)) {
+                    if (target.methods.isNotEmpty() && !contains(target.methods, method.name)) {
                         continue
                     }
                     if (target.validator != null && !accept(target.validator, method)) {
@@ -688,7 +673,7 @@ class HeyboxTargets private constructor() {
             target: Target,
             out: LinkedHashMap<String, Method>
         ) {
-            if (target.classAnchors.size == 0) {
+            if (target.classAnchors.isEmpty()) {
                 return
             }
             try {
@@ -701,7 +686,6 @@ class HeyboxTargets private constructor() {
                 LOG("DexKit 类锚点查询失败 " + target.key + ": " + t)
             }
         }
-
 
         private fun cacheKey(context: Context?): String = DexKit.fingerprint(context) ?: ""
 

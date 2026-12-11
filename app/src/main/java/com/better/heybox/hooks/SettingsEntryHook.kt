@@ -61,6 +61,7 @@ import java.util.ArrayList
 import java.util.Date
 import java.util.LinkedHashSet
 import java.util.Locale
+import com.better.heybox.util.stringify
 
 class SettingsEntryHook(private val module: MainModule) {
 
@@ -589,7 +590,7 @@ class SettingsEntryHook(private val module: MainModule) {
         }
         val all = ArrayList<SettingsGroup>()
         val roots = buildSettingsGroups(activity)
-        if (!roots.isEmpty()) {
+        if (roots.isNotEmpty()) {
             all.add(SettingsGroup("分类入口", roots[0].items))
         }
         for (pageId in PAGE_IDS) {
@@ -617,7 +618,7 @@ class SettingsEntryHook(private val module: MainModule) {
                     hits.add(def)
                 }
             }
-            if (!hits.isEmpty()) {
+            if (hits.isNotEmpty()) {
                 out.add(SettingsGroup(group.title, hits.toTypedArray()))
             }
         }
@@ -640,7 +641,7 @@ class SettingsEntryHook(private val module: MainModule) {
         val raw = mSearchQuery
         val query = if (raw == null) "" else raw.trim()
         val shown = if (query.isEmpty()) groups else searchGroups(activity, query)
-        if (!query.isEmpty()) {
+        if (query.isNotEmpty()) {
             val tip = TextView(activity)
             tip.setText(
                 if (shown.isEmpty()) "没有匹配的设置项"
@@ -1060,6 +1061,10 @@ class SettingsEntryHook(private val module: MainModule) {
                         )
                     })
 
+                    Action.TIME_FORMAT -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        showTimeFormatDialog(activity)
+                    })
+
                     Action.COMMENT_FILTER_DIAG -> setRowClick(itemCls, item, View.OnClickListener { _ ->
                         showMultilineInfo(activity, "评论过滤状态", CommentFilterHook.diagnostics())
                     })
@@ -1345,7 +1350,7 @@ class SettingsEntryHook(private val module: MainModule) {
     private fun setSwitchPref(activity: Activity, key: String, value: Boolean): Boolean {
         val current = readEmbeddedBoolean(
             key,
-            java.lang.Boolean.TRUE.equals(App.BOOLEAN_DEFAULTS[key])
+            java.lang.Boolean.TRUE.equals(App.booleanDefaults[key])
         )
         if (current == value) {
             return false
@@ -1675,6 +1680,81 @@ class SettingsEntryHook(private val module: MainModule) {
         )
     }
 
+    private fun currentTimeFormatIndex(): Int {
+        return try {
+            Integer.parseInt(module.getString(App.KEY_TIME_FORMAT, "0")!!.trim())
+        } catch (t: Throwable) {
+            0
+        }
+    }
+
+    private fun timeFormatName(index: Int): String = when (index) {
+        TimeFormatHook.MODE_ABSOLUTE -> "绝对时间"
+        TimeFormatHook.MODE_ABSOLUTE_RELATIVE -> "绝对 + 相对"
+        TimeFormatHook.MODE_CHINESE -> "中文时间"
+        TimeFormatHook.MODE_CUSTOM -> "自定义模板"
+        else -> "跟随官方"
+    }
+
+    private fun timeFormatLabels(): Array<String> {
+        val saved = module.getString(App.KEY_TIME_PATTERN, TimeFormatHook.PATTERN_DEFAULT)
+        val pattern = if (saved.isNullOrEmpty()) TimeFormatHook.PATTERN_DEFAULT else saved
+        return arrayOf(
+            "跟随官方（相对时间）",
+            "绝对时间 2026-12-10 00:00:00",
+            "绝对 + 相对 2026-12-10 00:00:00 · 5分钟前",
+            "中文时间 2026年12月10日 00时00分00秒",
+            "自定义模板 " + pattern
+        )
+    }
+
+    private fun showTimeFormatDialog(activity: Activity) {
+        val labels = timeFormatLabels()
+        val checked = currentTimeFormatIndex()
+        withHeyboxDialog(
+            activity,
+            NativeDialogCall { spec ->
+                val list = buildOptionRowList(activity, labels, checked)
+                val dialog = spec.buildAndShow(
+                    activity, "时间显示格式", list, null, null,
+                    "取消", DialogInterface.OnClickListener { d, _ -> d.dismiss() }
+                )
+                bindOptionRows(dialog, list, OptionPick { index -> applyTimeFormat(activity, index) })
+            },
+            Runnable {
+                showSingleChoiceFallback(
+                    activity, "时间显示格式", labels, checked,
+                    OptionPick { index -> applyTimeFormat(activity, index) }
+                )
+            }
+        )
+    }
+
+    private fun applyTimeFormat(activity: Activity, index: Int) {
+        try {
+            HeyboxPrefs.init(activity)
+            if (index == TimeFormatHook.MODE_CUSTOM) {
+                showMultilineEditDialog(
+                    activity, "自定义时间模板", App.KEY_TIME_PATTERN,
+                    "yyyy-MM-dd HH:mm:ss（yyyy 年 / MM 月 / dd 日 / HH 时 / mm 分 / ss 秒）",
+                    true
+                )
+                return
+            }
+            HeyboxPrefs.setString(App.KEY_TIME_FORMAT, index.toString())
+            LogRecorder.recordEvent("时间显示格式: " + timeFormatName(index))
+            module.onSettingChanged(App.KEY_TIME_FORMAT)
+            module.forceInstallHook(App.KEY_TIME_FORMAT)
+            Toast.makeText(
+                activity, "时间显示已设为" + timeFormatName(index) + "，立即生效",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshEmbeddedPanel(activity)
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "设置时间显示格式失败: " + t)
+        }
+    }
+
     private fun showPostKeywordsDialog(activity: Activity) {
         showMultilineEditDialog(
             activity, "屏蔽关键词", App.KEY_POST_KEYWORDS,
@@ -1825,7 +1905,7 @@ class SettingsEntryHook(private val module: MainModule) {
         val pad = module.dp(activity, 8f)
         column.setPadding(pad, pad, pad, pad)
         val textColor = hostColor(activity, "color_text_primary_day_night", 0)
-        if (hint != null && !hint.isEmpty()) {
+        if (hint != null && hint.isNotEmpty()) {
             val tip = TextView(activity)
             tip.setText(hint)
             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -2003,7 +2083,7 @@ class SettingsEntryHook(private val module: MainModule) {
             val sb = StringBuilder()
             for (line in raw.split(Regex("\n"))) {
                 val k = line.trim()
-                if (!k.isEmpty()) {
+                if (k.isNotEmpty()) {
                     if (sb.length > 0) {
                         sb.append('\n')
                     }
@@ -2030,7 +2110,7 @@ class SettingsEntryHook(private val module: MainModule) {
                 if (slash >= 0) {
                     d = d.substring(0, slash)
                 }
-                if (!d.isEmpty() && seen.add(d)) {
+                if (d.isNotEmpty() && seen.add(d)) {
                     if (sb.length > 0) {
                         sb.append('\n')
                     }
@@ -2042,6 +2122,21 @@ class SettingsEntryHook(private val module: MainModule) {
             normalized = raw.trim()
         }
         HeyboxPrefs.setString(key, normalized)
+        if (App.KEY_TIME_PATTERN == key) {
+            val pattern = if (normalized.isEmpty()) TimeFormatHook.PATTERN_DEFAULT else normalized
+            val valid = try {
+                java.text.SimpleDateFormat(pattern, Locale.getDefault()).format(java.util.Date())
+                true
+            } catch (t: Throwable) {
+                false
+            }
+            if (!valid) {
+                HeyboxPrefs.setString(App.KEY_TIME_PATTERN, TimeFormatHook.PATTERN_DEFAULT)
+                Toast.makeText(activity, "时间模板无效，已恢复默认", Toast.LENGTH_SHORT).show()
+            }
+            HeyboxPrefs.setString(App.KEY_TIME_FORMAT, TimeFormatHook.MODE_CUSTOM.toString())
+            module.forceInstallHook(App.KEY_TIME_FORMAT)
+        }
         if (App.KEY_COMMENT_KEYWORDS == key) {
             CommentFilterHook.refresh()
         }
@@ -2078,10 +2173,10 @@ class SettingsEntryHook(private val module: MainModule) {
             HeyboxPrefs.setString(App.KEY_AI_PROVIDER, AIClickbaitChecker.PROVIDER_IDS[index])
             val base = AIClickbaitChecker.PROVIDER_BASE_URLS[index]
             val model = AIClickbaitChecker.PROVIDER_MODELS[index]
-            if (!base.isEmpty()) {
+            if (base.isNotEmpty()) {
                 HeyboxPrefs.setString(App.KEY_AI_BASE_URL, base)
             }
-            if (!model.isEmpty()) {
+            if (model.isNotEmpty()) {
                 HeyboxPrefs.setString(App.KEY_AI_MODEL, model)
             }
             LogRecorder.recordEvent("AI 提供商已选择: " + AIClickbaitChecker.PROVIDER_IDS[index])
@@ -2501,7 +2596,6 @@ class SettingsEntryHook(private val module: MainModule) {
             module.logd(Log.WARN, MainModule.TAG, "打开图片缓存目录编辑框失败: " + t)
         }
     }
-
 
     private fun normalizeImageCachePath(activity: Activity, raw: String): String? {
         val path = raw.trim()
@@ -3390,6 +3484,17 @@ class SettingsEntryHook(private val module: MainModule) {
             }
             groups.add(buildBottomTabGroup(activity))
             groups.add(buildMessageRedDotGroup())
+            groups.add(
+                SettingsGroup(
+                    "时间显示", arrayOf(
+                        SwitchDef(
+                            "帖子 / 评论时间格式",
+                            "可修改时间显示样式",
+                            null, false, false, true, null, Action.TIME_FORMAT
+                        ),
+                    )
+                )
+            )
             if (HeyboxBuilds.supportsSingleColumnFeed(activity)) {
                 groups.add(
                     SettingsGroup(
@@ -4092,7 +4197,7 @@ class SettingsEntryHook(private val module: MainModule) {
         }
         var kwCount = 0
         for (s in module.getString(App.KEY_POST_KEYWORDS, "")!!.split(Regex("\n"))) {
-            if (!s.trim().isEmpty()) {
+            if (s.trim().isNotEmpty()) {
                 kwCount++
             }
         }
@@ -4453,7 +4558,7 @@ class SettingsEntryHook(private val module: MainModule) {
         WATCH_TOPIC_SEARCH, GAME_LIB_TYPES, GAME_LIB_ENTRIES, GAME_LIB_SECTIONS, GAME_LIB_DIAG,
         MESSAGE_BADGE_ENTRIES, MESSAGE_FULL_HIDE_ENTRIES, MESSAGE_BADGE_DIAG,
         POST_DETAIL_HIDE_IDS, POST_DETAIL_DIAG, FAKE_USAGE_DIAG,
-        SCREENSHOT_HIDE_CUSTOM, COMMENT_PANEL,
+        SCREENSHOT_HIDE_CUSTOM, COMMENT_PANEL, TIME_FORMAT,
         MY_TASK_RUN, MY_TASK_REFRESH, MY_TASK_VIEW, MY_TASK_CLEAR
     }
 
@@ -4475,8 +4580,6 @@ class SettingsEntryHook(private val module: MainModule) {
     }
 
     companion object {
-
-        private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()
 
         private fun enumConstant(enumClass: Class<*>, name: String): Any {
             @Suppress("UNCHECKED_CAST")
@@ -4875,7 +4978,7 @@ class SettingsEntryHook(private val module: MainModule) {
         }
 
         private fun labelOr(runtime: String?, fallback: String?): String? {
-            return if (runtime != null && !runtime.trim().isEmpty()) runtime else fallback
+            return if (runtime != null && runtime.trim().isNotEmpty()) runtime else fallback
         }
 
         private const val TITLE_GENERAL = "通用"
@@ -4975,7 +5078,7 @@ class SettingsEntryHook(private val module: MainModule) {
         private fun countConfiguredLines(raw: String): Int {
             var count = 0
             for (line in raw.split(Regex("\n"))) {
-                if (!line.trim().isEmpty()) {
+                if (line.trim().isNotEmpty()) {
                     count++
                 }
             }

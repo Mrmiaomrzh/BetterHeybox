@@ -55,7 +55,7 @@ class ScreenshotCleanupHelper {
         queue.add(root)
         depths.add(0)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < MAX_NODES) {
+        while (queue.isNotEmpty() && visited++ < MAX_NODES) {
             val current: View = queue.poll() ?: break
             val depth = depths.poll() ?: 0
             if (current !== root && current.visibility != View.GONE) {
@@ -186,7 +186,7 @@ class ScreenshotCleanupHelper {
         queue.add(root)
         depths.add(0)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < MAX_NODES) {
+        while (queue.isNotEmpty() && visited++ < MAX_NODES) {
             val current: View = queue.poll() ?: break
             val depth = depths.poll() ?: 0
 
@@ -199,6 +199,12 @@ class ScreenshotCleanupHelper {
                     hidden[target] = target.visibility
                     target.visibility = View.GONE
                     count++
+                    ScreenshotLog.i(
+                        "截图诊断 隐藏 target=" + idName(target) +
+                            " class=" + target.javaClass.simpleName +
+                            " from=" + idName(current) +
+                            " text=" + textOf(current).replace("\n", " ").take(20)
+                    )
                     continue
                 }
                 if (candidates != null && irrelevant && candidates.size < 10
@@ -303,7 +309,10 @@ class ScreenshotCleanupHelper {
             }
             return view
         }
-        if (imageCount && view is TextView && isImageCountLabel(textOf(view))) {
+        if (isPostBodyText(view)) {
+            return null
+        }
+        if (imageCount && view is TextView && isImageCountId(view) && isImageCountLabel(textOf(view))) {
             return smallContainer(view, 140)
         }
         if (irrelevant && isIrrelevantTitle(textOf(view))) {
@@ -373,7 +382,6 @@ class ScreenshotCleanupHelper {
         return false
     }
 
-
     private fun containsAnyHint(text: String): Boolean {
         for (hint in IRRELEVANT_HINTS) {
             if (text.contains(hint)) {
@@ -390,11 +398,6 @@ class ScreenshotCleanupHelper {
         }
         return view.id.toString()
     }
-
-
-
-
-
 
     private fun searchCardContainer(rows: View): View {
         val parent: ViewParent? = rows.parent
@@ -419,6 +422,83 @@ class ScreenshotCleanupHelper {
             return rows
         }
         return card
+    }
+
+    private fun isPostBodyText(view: View): Boolean {
+        val name = ScreenshotIds.entryName(view) ?: return false
+        return name == ScreenshotIds.POST_DESC || name == ScreenshotIds.POST_TEXT
+    }
+
+    private fun isPostBodyContainer(view: View): Boolean {
+        return ScreenshotIds.entryName(view) == ScreenshotIds.POST_BODY
+    }
+
+    private fun containsPostBody(root: View): Boolean {
+        if (isPostBodyText(root) || isPostBodyContainer(root)) {
+            return true
+        }
+        if (root !is ViewGroup) {
+            return false
+        }
+        val queue = ArrayDeque<View>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < 400) {
+            val current: View = queue.poll() ?: break
+            if (current !== root) {
+                if (isPostBodyText(current) || isPostBodyContainer(current)) {
+                    return true
+                }
+                if (current.visibility == View.GONE) {
+                    continue
+                }
+            }
+            if (current is ViewGroup) {
+                val group = current
+                for (i in 0 until group.childCount) {
+                    queue.add(group.getChildAt(i))
+                }
+            }
+        }
+        return false
+    }
+
+    private fun hasKnownIrrelevantChild(root: View): Boolean {
+        if (root !is ViewGroup) {
+            return false
+        }
+        val ids = ScreenshotIds.ids(root.context, ScreenshotIds.IRRELEVANT)
+        if (ids.isEmpty()) {
+            return false
+        }
+        val wanted = HashSet<Int>()
+        for (id in ids) {
+            wanted.add(id)
+        }
+        val queue = ArrayDeque<View>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited++ < 400) {
+            val current: View = queue.poll() ?: break
+            if (current !== root && current.visibility == View.GONE) {
+                continue
+            }
+            if (current !== root && wanted.contains(current.id)) {
+                return true
+            }
+            if (current is ViewGroup) {
+                val group = current
+                for (i in 0 until group.childCount) {
+                    queue.add(group.getChildAt(i))
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isImageCountId(view: View): Boolean {
+        val name = ScreenshotIds.entryName(view) ?: return false
+        return ScreenshotIds.IMAGE_COUNT.contains(name)
     }
 
     private fun isSearchRowId(view: View): Boolean {
@@ -462,8 +542,16 @@ class ScreenshotCleanupHelper {
         val height = card.height
         val titleHeight = title.height
 
-
-        if (withRow == null && height > 0 && titleHeight > 0 && height > titleHeight * 24) {
+        if (containsPostBody(card)) {
+            return title
+        }
+        if (height <= 0 || !card.isLaidOut) {
+            return title
+        }
+        if (withRow == null && !hasKnownIrrelevantChild(card)) {
+            return title
+        }
+        if (withRow == null && titleHeight > 0 && height > titleHeight * 24) {
             return title
         }
         val limit = (card.resources.displayMetrics.heightPixels * 0.55f).toInt()
@@ -472,7 +560,6 @@ class ScreenshotCleanupHelper {
         }
         return card
     }
-
 
     private fun hasSearchRowChild(group: ViewGroup): Boolean {
         val count = group.childCount
@@ -501,7 +588,13 @@ class ScreenshotCleanupHelper {
                 break
             }
             val height = candidate.height
-            if (height > 0 && height > maxHeight) {
+            if (height <= 0 || !candidate.isLaidOut) {
+                break
+            }
+            if (height > maxHeight) {
+                break
+            }
+            if (containsPostBody(candidate)) {
                 break
             }
             target = candidate
@@ -659,7 +752,6 @@ class ScreenshotCleanupHelper {
         private val IRRELEVANT_HINTS = arrayOf(
             "相关", "搜索", "推荐", "都在", "猜你", "大家还", "相似", "话题", "合集", "活动"
         )
-
 
         private val SEARCH_ROW_IDS = arrayOf(
             "rv_search_query",

@@ -37,10 +37,6 @@ object VersionUtils {
         }
     }
 
-
-
-
-
     @JvmStatic
     fun getHeyboxFingerprint(context: Context?): String? {
         if (context == null) return null

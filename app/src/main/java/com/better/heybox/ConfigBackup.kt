@@ -17,7 +17,7 @@ object ConfigBackup {
     private const val KEY_BOOLEANS = "booleans"
     private const val KEY_STRINGS = "strings"
 
-    private val BOOLEAN_KEYS: Array<String> = App.BOOLEAN_DEFAULTS.keys.toTypedArray()
+    private val BOOLEAN_KEYS: Array<String> = App.booleanDefaults.keys.toTypedArray()
 
     private val STRING_KEYS = arrayOf(
         App.KEY_DAILY_TASK_PICTURE,
@@ -171,7 +171,7 @@ object ConfigBackup {
         return false
     }
 
-    private fun defaultFor(key: String): Boolean = App.BOOLEAN_DEFAULTS[key] ?: false
+    private fun defaultFor(key: String): Boolean = App.booleanDefaults[key] ?: false
 
     class ApplyResult(@JvmField val applied: Int, @JvmField val restartRequired: Boolean)
 }

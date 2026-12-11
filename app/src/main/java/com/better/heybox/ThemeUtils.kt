@@ -129,8 +129,13 @@ object ThemeUtils {
 
     @JvmStatic
     fun dp(context: Context?, value: Float): Int {
-        if (context == null) return 0
-        return (value * context.resources.displayMetrics.density + 0.5f).toInt()
+        return (dpF(context, value) + 0.5f).toInt()
+    }
+
+    @JvmStatic
+    fun dpF(context: Context?, value: Float): Float {
+        if (context == null) return 0f
+        return value * context.resources.displayMetrics.density
     }
 
     @JvmStatic

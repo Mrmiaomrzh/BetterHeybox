@@ -8,7 +8,6 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.view.View
-import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.HeyboxDialogs
 import com.better.heybox.MainModule
@@ -22,6 +21,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.better.heybox.util.showToast
 
 class ExpressionPackExportHook(private val module: MainModule) {
 
@@ -422,12 +422,7 @@ class ExpressionPackExportHook(private val module: MainModule) {
     }
 
     private fun toast(context: Context, text: String) {
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            try {
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {
-            }
-        }
+        showToast(context, text)
     }
 
     private fun getter(target: Any, name: String): Any? = try {

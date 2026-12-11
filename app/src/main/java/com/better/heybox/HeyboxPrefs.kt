@@ -78,14 +78,12 @@ object HeyboxPrefs {
             return memory
         }
 
-
         LogRecorder.record(
             Log.WARN, "BetterHeybox",
             "[开关] 跨进程值不一致，改用磁盘值: key=" + key + ", memory=" + memory + ", disk=" + disk
         )
         return disk
     }
-
 
     private fun diskBoolean(key: String): Boolean? {
         val context = sContext ?: App.resolveAppContext()?.applicationContext ?: return null

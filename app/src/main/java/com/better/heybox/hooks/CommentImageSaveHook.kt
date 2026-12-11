@@ -7,6 +7,7 @@ import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.MainModule
 import java.lang.ref.WeakReference
+import com.better.heybox.util.appendBatchSaveAction
 
 class CommentImageSaveHook(private val module: MainModule) {
     private val current = ThreadLocal<List<String>>()
@@ -53,7 +54,7 @@ class CommentImageSaveHook(private val module: MainModule) {
                         val urls = snapshotFor(model) ?: current.get()
                         if (!urls.isNullOrEmpty()) {
                             @Suppress("UNCHECKED_CAST")
-                            appendAction(actions as MutableList<Any?>, chain.arg(0) as? Context, cl)
+                            appendBatchSaveAction(actions as MutableList<Any?>, chain.arg(0) as? Context, cl, ACTION_TAG)
                             remember(model, urls)
                         }
                     } else if (gate && model != null && forwardType.isInstance(model)) {
@@ -152,19 +153,6 @@ class CommentImageSaveHook(private val module: MainModule) {
             if (existing == null) iterator.remove() else if (existing === model) found = entry.second
         }
         found
-    }
-
-    private fun appendAction(actions: MutableList<Any?>, context: Context?, cl: ClassLoader) {
-        if (actions.any { call(call(it, "getAction"), "getActionTag") == ACTION_TAG }) return
-        val actionType = Class.forName("com.max.data.model.share.IAction", false, cl)
-        val customType = Class.forName("com.max.data.model.share.IAction\$CustomAction", false, cl)
-        val itemType = Class.forName("com.max.data.bean.share.ActionObj", false, cl)
-        val icon = context?.resources?.getIdentifier("bbs_sharebutton_download_46x46", "drawable", MainModule.TARGET_PKG) ?: 0
-        val action = customType.getConstructor(String::class.java).newInstance(ACTION_TAG)
-        val item = itemType.getConstructor(String::class.java, Int::class.javaObjectType, String::class.java,
-            String::class.java, String::class.java, String::class.java, actionType)
-            .newInstance("批量保存原图", icon, null, null, null, null, action)
-        actions.add(item)
     }
 
     private fun call(receiver: Any?, method: String): Any? = try {

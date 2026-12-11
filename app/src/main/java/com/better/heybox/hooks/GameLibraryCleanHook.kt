@@ -31,6 +31,7 @@ import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import com.better.heybox.util.isRecyclerView
 
 class GameLibraryCleanHook(private val module: MainModule) {
 
@@ -74,7 +75,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
         }
     }
 
-
     private fun hookAdapterBind(method: Method) {
         sAdapterClass = method.declaringClass
         sInstalledInner = true
@@ -97,7 +97,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
                     " [来源=" + HeyboxTargets.sourceOf(TARGET_GAME_REC_BIND) + "]"
         )
     }
-
 
     private fun hookWrapperBind(method: Method) {
         sInstalledWrapper = true
@@ -145,7 +144,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
                     " 自定义=" + sCustomTypes.size + " 条"
         )
     }
-
 
     private fun hookDelegateBind(method: Method) {
         sInstalledDelegate = true
@@ -263,7 +261,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
         }
     }
 
-
     private fun hookLongPress(cl: ClassLoader) {
         try {
             val viewClass = Class.forName("android.view.View", false, cl)
@@ -284,7 +281,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
             module.logd(Log.WARN, MainModule.TAG, "游戏库精简：长按提示 Hook 失败: " + t)
         }
     }
-
 
     private fun hookTouchDispatch(cl: ClassLoader) {
         try {
@@ -378,7 +374,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
         }
     }
 
-
     private fun hookClickListeners(cl: ClassLoader) {
         try {
             val viewClass = Class.forName("android.view.View", false, cl)
@@ -401,7 +396,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
             module.logd(Log.WARN, MainModule.TAG, "游戏库精简：卡片长按挂载 Hook 失败: " + t)
         }
     }
-
 
     private fun hookLongClickable(cl: ClassLoader) {
         try {
@@ -495,7 +489,7 @@ class GameLibraryCleanHook(private val module: MainModule) {
             val listener = Proxy.newProxyInstance(
                 loader, arrayOf<Class<*>>(listenerClass),
                 InvocationHandler { _, _, args ->
-                    if (args != null && args.size > 0 && args[0] is View) {
+                    if (args != null && args.isNotEmpty() && args[0] is View) {
                         try {
                             bindLongPressTree(args[0] as View, 0)
                         } catch (ignored: Throwable) {
@@ -761,7 +755,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
         } catch (ignored: Throwable) {
         }
     }
-
 
     private fun hookChildList(item: Any) {
         val itemClass = item.javaClass
@@ -1558,17 +1551,6 @@ class GameLibraryCleanHook(private val module: MainModule) {
                 i++
             }
             return null
-        }
-
-        private fun isRecyclerView(view: View): Boolean {
-            var cls: Class<*>? = view.javaClass
-            while (cls != null) {
-                if ("androidx.recyclerview.widget.RecyclerView" == cls.name) {
-                    return true
-                }
-                cls = cls.superclass
-            }
-            return false
         }
 
         private fun collectRecyclerViews(node: View?, out: MutableList<View>, depth: Int) {

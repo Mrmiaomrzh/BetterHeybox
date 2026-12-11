@@ -3,12 +3,6 @@ package com.better.heybox.util
 import android.util.Log
 import com.better.heybox.LogRecorder
 
-
-
-
-
-
-
 object ScreenshotLog {
 
     private const val TAG = "BetterHeybox"

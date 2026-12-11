@@ -15,6 +15,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.WeakHashMap
+import com.better.heybox.util.stringify
 
 class FavourAutoCleanHook(private val module: MainModule) {
 
@@ -42,7 +43,6 @@ class FavourAutoCleanHook(private val module: MainModule) {
             )
         }
     }
-
 
     private fun hookFragment(cl: ClassLoader, className: String): Boolean {
         try {
@@ -176,7 +176,6 @@ class FavourAutoCleanHook(private val module: MainModule) {
         return true
     }
 
-
     private fun triggerClean(fragment: Any, cl: ClassLoader?) {
         try {
             val spec = resolveConfirmSpec(cl)
@@ -256,7 +255,6 @@ class FavourAutoCleanHook(private val module: MainModule) {
         return null
     }
 
-
     private class ConfirmSpec(
         val ctor: Constructor<*>,
         val onClick: Method,
@@ -316,8 +314,6 @@ class FavourAutoCleanHook(private val module: MainModule) {
         return null
     }
 
-
-    private fun stringify(value: Any?): String = if (value == null) "null" else value.toString()
 
     private fun findOnClickMethod(inner: Class<*>): Method? {
         return try {

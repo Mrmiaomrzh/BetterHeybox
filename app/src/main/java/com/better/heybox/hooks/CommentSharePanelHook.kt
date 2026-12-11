@@ -6,7 +6,6 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
-import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.CommentPanelConfig
 import com.better.heybox.MainModule
@@ -19,6 +18,7 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import com.better.heybox.util.showToast
 
 class CommentSharePanelHook(private val module: MainModule) {
 
@@ -863,15 +863,7 @@ class CommentSharePanelHook(private val module: MainModule) {
         }
 
         private fun toast(anchor: View?, message: String) {
-            if (anchor == null) {
-                return
-            }
-            try {
-                val context = anchor.context ?: return
-                val app = context.applicationContext
-                Toast.makeText(app ?: context, message, Toast.LENGTH_SHORT).show()
-            } catch (ignored: Throwable) {
-            }
+            showToast(anchor?.context, message)
         }
 
         private fun isCommentTextView(view: View): Boolean {

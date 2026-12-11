@@ -6,6 +6,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import com.better.heybox.util.isInstanceNamed
 
 class PromoteDetector private constructor() {
 
@@ -332,17 +333,6 @@ class PromoteDetector private constructor() {
                 tail.startsWith("AD_") ||
                 tail.endsWith("_AD") ||
                 tail.contains("_AD_")
-        }
-
-        private fun isInstanceNamed(cls: Class<*>, name: String): Boolean {
-            var walk: Class<*>? = cls
-            while (walk != null && walk != Any::class.java) {
-                if (name == walk.name) {
-                    return true
-                }
-                walk = walk.superclass
-            }
-            return false
         }
 
         private fun readGetter(item: Any?, name: String): Any? {

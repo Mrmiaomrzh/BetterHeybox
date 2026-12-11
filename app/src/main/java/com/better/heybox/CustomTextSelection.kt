@@ -212,7 +212,6 @@ object CustomTextSelection {
         private var overlayHost: ViewGroup?,
     ) : View.OnTouchListener, View.OnLongClickListener, OwnListener {
 
-
         private var prevTouch: View.OnTouchListener? = readListener(tv, "mOnTouchListener")
         private val prevLongClick: View.OnLongClickListener? = readListener(tv, "mOnLongClickListener")
 
@@ -412,7 +411,7 @@ object CustomTextSelection {
             }
             val layout = tv.layout
             val text: CharSequence? = tv.text
-            if (layout == null || text == null || text.length == 0) {
+            if (layout == null || text == null || text.isEmpty()) {
                 val plc = prevLongClick
                 return plc != null && plc.onLongClick(v)
             }
@@ -989,7 +988,7 @@ object CustomTextSelection {
 
         private fun doSelectAll() {
             val text: CharSequence? = tv.text
-            if (text == null || text.length == 0) {
+            if (text == null || text.isEmpty()) {
                 return
             }
             selStart = 0
@@ -1072,7 +1071,7 @@ object CustomTextSelection {
 
         private fun wordBoundary(offset: Int): IntArray {
             val text: CharSequence? = tv.text
-            if (text == null || text.length == 0) {
+            if (text == null || text.isEmpty()) {
                 return intArrayOf(0, 0)
             }
             val len = text.length

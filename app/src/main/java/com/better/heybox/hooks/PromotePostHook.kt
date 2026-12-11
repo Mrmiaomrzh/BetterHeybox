@@ -6,6 +6,7 @@ import com.better.heybox.MainModule
 import com.highcapable.yukihookapi.hook.param.HookChain
 import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
+import com.better.heybox.util.isInstanceNamed
 
 class PromotePostHook(private val module: MainModule) {
 
@@ -73,17 +74,6 @@ class PromotePostHook(private val module: MainModule) {
         }
         ITEM_VIEW_CLASSES[cls] = found
         return found
-    }
-
-    private fun isInstanceNamed(cls: Class<*>, name: String): Boolean {
-        var walk: Class<*>? = cls
-        while (walk != null && walk != Any::class.java) {
-            if (name == walk.name) {
-                return true
-            }
-            walk = walk.superclass
-        }
-        return false
     }
 
     companion object {

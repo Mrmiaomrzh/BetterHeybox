@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -31,6 +30,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import com.better.heybox.util.showToast
 
 class ShareCardDecorHook(private val module: MainModule) {
 
@@ -179,7 +179,7 @@ class ShareCardDecorHook(private val module: MainModule) {
                 module.logd(Log.WARN, MainModule.TAG, "分享卡保存拦截未找到 ShareChannelDispatcher#e")
                 return
             }
-            val saveMethod = target ?: return
+            val saveMethod = target
             saveMethod.isAccessible = true
             module.hook(saveMethod).intercept { chain ->
                 val action = chain.arg(1)
@@ -293,10 +293,7 @@ class ShareCardDecorHook(private val module: MainModule) {
     }
 
     private fun toast(context: Context, text: String) {
-        try {
-            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-        } catch (_: Throwable) {
-        }
+        showToast(context, text)
     }
 
     private fun findAncestorByName(view: View, name: String): View? {
@@ -315,7 +312,7 @@ class ShareCardDecorHook(private val module: MainModule) {
         val queue = java.util.ArrayDeque<View>()
         queue.add(root)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < 2000) {
+        while (queue.isNotEmpty() && visited++ < 2000) {
             val current = queue.poll() ?: break
             if (current !== root && idName(current) == name) {
                 return current

@@ -23,6 +23,7 @@ import java.lang.reflect.Method
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.better.heybox.util.stringify
 
 class DailyTaskHook(private val module: MainModule) {
 
@@ -283,7 +284,6 @@ class DailyTaskHook(private val module: MainModule) {
         }
     }
 
-
     private fun loadPersistedSharePanel(cl: ClassLoader): Class<*>? {
         val name = DexKit.read(null, SHARE_PANEL_CACHE_NS)
         if (name.isNullOrEmpty()) {
@@ -301,7 +301,6 @@ class DailyTaskHook(private val module: MainModule) {
         DexKit.drop(null, SHARE_PANEL_CACHE_NS)
         return null
     }
-
 
     private fun dexkitPanelNames(
         cl: ClassLoader, superClass: Class<*>
@@ -1224,7 +1223,6 @@ class DailyTaskHook(private val module: MainModule) {
             "heybox:", "xiaoheihe:", "hbox:", "maxjia:",
         )
 
-        private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()
 
         private enum class EnumTypeToken
 
@@ -1246,7 +1244,7 @@ class DailyTaskHook(private val module: MainModule) {
                 var show = false
                 for (m in c.declaredMethods) {
                     if ("show" == m.name &&
-                        m.parameterTypes.size == 0 &&
+                        m.parameterTypes.isEmpty() &&
                         m.returnType == Void.TYPE &&
                         java.lang.reflect.Modifier.isPublic(m.modifiers)
                     ) {
@@ -1595,7 +1593,7 @@ class DailyTaskHook(private val module: MainModule) {
             try {
                 val uri = Uri.parse(link)
                 val id = uri.getQueryParameter("link_id")
-                if (id != null && !id.isEmpty()) {
+                if (id != null && id.isNotEmpty()) {
                     return id
                 }
             } catch (ignored: Throwable) {
@@ -1608,7 +1606,7 @@ class DailyTaskHook(private val module: MainModule) {
                     if (end > 0) {
                         v = v.substring(0, end)
                     }
-                    if (!v.isEmpty()) {
+                    if (v.isNotEmpty()) {
                         return v
                     }
                 }

@@ -23,6 +23,7 @@ import java.lang.reflect.Proxy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import com.better.heybox.util.stringify
 
 class ImageShareHook(private val module: MainModule) {
 
@@ -216,7 +217,6 @@ class ImageShareHook(private val module: MainModule) {
             }
         } catch (_: Throwable) { false }
     }
-
 
     private fun snapshotViewerImages(cl: ClassLoader, current: Any?): List<Any> {
         return try {
@@ -744,8 +744,6 @@ class ImageShareHook(private val module: MainModule) {
         return null
     }
 
-    private fun stringify(value: Any?): String = if (value == null) "null" else value.toString()
-
     private fun readField(target: Any?, name: String): Any? {
         if (target == null) {
             return null
@@ -897,7 +895,7 @@ class ImageShareHook(private val module: MainModule) {
             val contextMethod = mediaData.javaClass.getMethod("n")
             val imageUrl = stringify(urlMethod.invoke(mediaData))
             val contextObject = contextMethod.invoke(mediaData)
-            if (contextObject !is Context || imageUrl.length == 0 || "null" == imageUrl) {
+            if (contextObject !is Context || imageUrl.isEmpty() || "null" == imageUrl) {
                 module.logd(
                     Log.WARN, MainModule.TAG, "图片分享跳过: MediaData 缺少 URL 或 Context"
                 )

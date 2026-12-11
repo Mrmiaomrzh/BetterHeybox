@@ -1329,7 +1329,7 @@ object LiquidGlassInstaller {
     private fun findTabsRow(bar: ViewGroup, tabCount: Int): ViewGroup? {
         val queue = java.util.ArrayDeque<ViewGroup>()
         queue.add(bar)
-        while (!queue.isEmpty()) {
+        while (queue.isNotEmpty()) {
             val group = queue.poll() ?: break
             if (group !== bar && group.getChildCount() == tabCount) {
                 return group
@@ -1492,7 +1492,7 @@ object LiquidGlassInstaller {
         val queue = java.util.ArrayDeque<View>()
         queue.add(root)
         var guard = 0
-        while (!queue.isEmpty() && guard++ < 4096) {
+        while (queue.isNotEmpty() && guard++ < 4096) {
             val v = queue.poll() ?: continue
             if (isTitleBarClass(v.javaClass) && v.isAttachedToWindow
                 && v.isShown && v.getHeight() > 0
@@ -3154,7 +3154,7 @@ object LiquidGlassInstaller {
         wrapCheckedListener(bar) { _, checkedId ->
             syncTopSearchIconVisibility(tabBar.context, sSearchTabIndex >= 0
                     && findTabsRow(tabBar, sVisibleButtons.size) != null)
-            for (i in 0 until sVisibleButtons.size) {
+            for (i in sVisibleButtons.indices) {
                 val rb = sVisibleButtons[i]
                 if (rb != null && rb.getId() == checkedId
                     && tabBar.selectedIndex != i

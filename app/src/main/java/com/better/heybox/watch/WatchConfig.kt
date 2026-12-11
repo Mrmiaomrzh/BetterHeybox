@@ -2,6 +2,7 @@ package com.better.heybox.watch
 
 import com.better.heybox.App
 import com.better.heybox.MainModule
+import com.better.heybox.util.stringify
 
 class WatchConfig private constructor(
     @JvmField val enabled: Boolean,
@@ -27,8 +28,8 @@ class WatchConfig private constructor(
     }
 
     fun hasAnyChannel(): Boolean {
-        return banner || notify || (pushEnabled && (!dingtalk.isEmpty() || !wxpusher.isEmpty()
-                || !onebot.isEmpty() || !custom.isEmpty()))
+        return banner || notify || (pushEnabled && (dingtalk.isNotEmpty() || wxpusher.isNotEmpty()
+                || onebot.isNotEmpty() || custom.isNotEmpty()))
     }
 
     fun windowSeconds(): Long {
@@ -220,4 +221,3 @@ class WatchConfig private constructor(
     }
 }
 
-private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()

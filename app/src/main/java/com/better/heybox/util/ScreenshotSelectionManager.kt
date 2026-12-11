@@ -375,7 +375,7 @@ class ScreenshotSelectionManager private constructor() {
         val queue = ArrayDeque<View>()
         queue.add(decor)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < 3000) {
+        while (queue.isNotEmpty() && visited++ < 3000) {
             val current = queue.poll() ?: break
             if (isWebView(current) && current.isShown
                 && current.width > 200 && current.height >= minHeight
@@ -400,13 +400,12 @@ class ScreenshotSelectionManager private constructor() {
             val window = activity.window
             val decor = window?.decorView ?: return
             val bodyId = ScreenshotIds.id(activity, ScreenshotIds.POST_BODY)
-            val textId = ScreenshotIds.id(activity, ScreenshotIds.POST_TEXT)
             val titleId = ScreenshotIds.id(activity, ScreenshotIds.POST_TITLE)
             val byId = if (bodyId == 0) null else ScreenshotIds.findDescendantById(decor, bodyId)
-            val text = if (textId == 0) null else ScreenshotIds.findDescendantById(decor, textId)
+            val text = findPostText(activity, decor)
             val title = if (titleId == 0) null else ScreenshotIds.findDescendantById(decor, titleId)
             ScreenshotLog.i("截图诊断 post_content_container($bodyId)=" + describe(byId)
-                        + " tv_content($textId)=" + describe(text)
+                        + " post_text=" + describe(text)
                         + " tv_title($titleId)=" + describe(title)
             )
             if (text != null) {
@@ -429,7 +428,7 @@ class ScreenshotSelectionManager private constructor() {
         queue.add(root)
         var visited = 0
         var found = 0
-        while (!queue.isEmpty() && visited++ < 3000 && found < 4) {
+        while (queue.isNotEmpty() && visited++ < 3000 && found < 4) {
             val current = queue.poll() ?: break
             if (isWebView(current)) {
                 found++
@@ -458,7 +457,7 @@ class ScreenshotSelectionManager private constructor() {
         queue.add(root)
         var visited = 0
         var sections = 0
-        while (!queue.isEmpty() && visited++ < 3000 && sections < 4) {
+        while (queue.isNotEmpty() && visited++ < 3000 && sections < 4) {
             val current = queue.poll() ?: break
             if (current is ViewGroup && isScrollerLike(current)
                 && current.childCount > 0
@@ -510,7 +509,7 @@ class ScreenshotSelectionManager private constructor() {
         queue.add(root)
         var visited = 0
         var count = 0
-        while (!queue.isEmpty() && visited++ < 3000 && count < 12) {
+        while (queue.isNotEmpty() && visited++ < 3000 && count < 12) {
             val current = queue.poll() ?: break
             if (isScrollerLike(current)) {
                 var adapter = "?"
@@ -550,9 +549,21 @@ class ScreenshotSelectionManager private constructor() {
         return body
     }
 
+    private fun findPostText(activity: Activity, decor: View): View? {
+        for (name in ScreenshotIds.POST_TEXT_CANDIDATES) {
+            val id = ScreenshotIds.id(activity, name)
+            if (id != 0) {
+                val found = ScreenshotIds.findDescendantById(decor, id)
+                if (found != null) {
+                    return found
+                }
+            }
+        }
+        return null
+    }
+
     private fun derivePostBody(activity: Activity, decor: View): View? {
-        val textId = ScreenshotIds.id(activity, ScreenshotIds.POST_TEXT)
-        var anchor = if (textId == 0) null else ScreenshotIds.findDescendantById(decor, textId)
+        var anchor = findPostText(activity, decor)
         if (anchor == null) {
             val titleId = ScreenshotIds.id(activity, ScreenshotIds.POST_TITLE)
             anchor = if (titleId == 0) null else ScreenshotIds.findDescendantById(decor, titleId)
@@ -858,7 +869,7 @@ class ScreenshotSelectionManager private constructor() {
         val queue = ArrayDeque<View>()
         queue.add(root)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < 4000) {
+        while (queue.isNotEmpty() && visited++ < 4000) {
             val current = queue.poll() ?: break
             if (current !== root && current.id == viewId) {
                 return true
@@ -1059,7 +1070,7 @@ class ScreenshotSelectionManager private constructor() {
             val queue = ArrayDeque<View>()
             queue.add(root)
             var visited = 0
-            while (!queue.isEmpty() && visited++ < SIGNATURE_NODES
+            while (queue.isNotEmpty() && visited++ < SIGNATURE_NODES
                 && builder.length < SIGNATURE_CHARS
             ) {
                 val current = queue.poll() ?: break

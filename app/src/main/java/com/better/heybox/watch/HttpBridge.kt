@@ -210,7 +210,6 @@ object HttpBridge {
     @JvmStatic
     fun channel(): String? = sChannel
 
-
     @JvmStatic
     fun sessionCookie(): String? = sSessionCookie
 
@@ -429,7 +428,7 @@ object HttpBridge {
                 trace.recent.addLast(now)
             }
             trace.lastOffset = offset
-            while (!trace.recent.isEmpty() && now - trace.recent.first() > TOPIC_FEED_WINDOW_MS) {
+            while (trace.recent.isNotEmpty() && now - trace.recent.first() > TOPIC_FEED_WINDOW_MS) {
                 trace.recent.removeFirst()
             }
             inWindow = trace.recent.size
@@ -452,7 +451,6 @@ object HttpBridge {
         )
     }
 
-
     private fun resolveRequestBuilder(reqCls: Class<*>): Boolean {
         for (nb in reqCls.methods) {
             if (nb.parameterCount != 0) {
@@ -471,7 +469,7 @@ object HttpBridge {
                 ) {
                     urlSetter = m
                 }
-                if (ps.size == 0 && m.returnType == reqCls && build == null) {
+                if (ps.isEmpty() && m.returnType == reqCls && build == null) {
                     build = m
                 }
             }
@@ -611,7 +609,6 @@ object HttpBridge {
         }
     }
 
-
     @JvmStatic
     fun get(url: String, headers: Map<String, String>?): String? =
         request("GET", url, headers, null)
@@ -721,7 +718,6 @@ object HttpBridge {
         }
     }
 
-
     private fun captureAccountIfNeeded(request: Any?) {
         if (request == null) {
             return
@@ -804,7 +800,6 @@ object HttpBridge {
         } catch (ignored: Throwable) {
         }
     }
-
 
     private fun captureCookie(request: Any) {
         if (sSessionCookie != null) {

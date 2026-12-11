@@ -71,7 +71,7 @@ class VideoDownloadHook(private val module: MainModule) {
                             args[0] as String else null
                         val headers = if (args.size > 1 && args[1] is Map<*, *>)
                             args[1] as Map<String, String> else null
-                        if (url != null && !url.isEmpty()) {
+                        if (url != null && url.isNotEmpty()) {
                             module.logd(
                                 Log.INFO, MainModule.TAG,
                                 "捕获视频URL[" + label + "]: " + shorten(url)

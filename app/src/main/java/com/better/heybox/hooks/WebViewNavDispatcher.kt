@@ -7,12 +7,6 @@ import com.better.heybox.MainModule
 import java.lang.reflect.Method
 import java.util.concurrent.CopyOnWriteArrayList
 
-   
-                        
-  
-                                           
-                                          
-   
 object WebViewLoadUrlDispatcher {
 
     private val lock = Any()
@@ -23,10 +17,6 @@ object WebViewLoadUrlDispatcher {
 
     private class NamedHandler(val name: String, val handler: (WebView?, String) -> Boolean)
 
-       
-                                              
-                        
-       
     fun add(
         module: MainModule,
         name: String,
@@ -101,27 +91,14 @@ object WebViewLoadUrlDispatcher {
     }
 }
 
-   
-                                               
-  
-                                                  
-                                                 
-                                               
-                                                           
-   
 object WebViewClientOverrideDispatcher {
 
     interface Handler {
-                                                
+
         fun onClientClass(clientClass: Class<*>) {}
 
-                                                 
         fun onClientClassRevisited(clientClass: Class<*>) {}
 
-           
-                  
-                                           
-           
         fun onUrlLoading(method: Method, args: List<Any?>): Boolean
     }
 
@@ -141,7 +118,7 @@ object WebViewClientOverrideDispatcher {
         handler: Handler
     ): Boolean {
         val named = NamedHandler(name, handler)
-                                                
+
         val known = synchronized(hookedClients) {
             if (first) handlers.add(0, named) else handlers.add(named)
             hookedClients.toList()
@@ -219,8 +196,7 @@ object WebViewClientOverrideDispatcher {
 
     private fun hookShouldOverrideUrlLoading(module: MainModule, clientClass: Class<*>) {
         val name = clientClass.name
-                                                    
-                                                                  
+
         var c: Class<*>? = clientClass
         while (c != null && !isFrameworkClass(c.name)) {
             for (method in c.declaredMethods) {
@@ -267,7 +243,7 @@ object WebViewClientOverrideDispatcher {
                         "✔ 共享 WebViewClient 已代理: ${c.name}#${method.name}"
                     )
                 } catch (t: Throwable) {
-                                             
+
                     synchronized(hookedMethods) {
                         hookedMethods.remove(method)
                     }

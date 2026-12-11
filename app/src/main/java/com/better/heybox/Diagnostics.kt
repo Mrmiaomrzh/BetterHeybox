@@ -12,13 +12,11 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import com.better.heybox.util.formatTime
 
 object Diagnostics {
 
@@ -257,12 +255,6 @@ object Diagnostics {
             16 -> "PACKAGE_UPDATED"
             else -> "UNKNOWN"
         }
-    }
-
-    private fun formatTime(timestamp: Long): String {
-        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
-        format.timeZone = TimeZone.getDefault()
-        return format.format(Date(timestamp))
     }
 
     private fun isProbablyText(bytes: ByteArray): Boolean {

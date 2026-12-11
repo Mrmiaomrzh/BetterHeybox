@@ -39,6 +39,8 @@ import com.better.heybox.ViewUtils
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.ArrayList
+import com.better.heybox.util.stringify
+import com.better.heybox.util.showToast
 
 class CommentCopyHook(private val module: MainModule) {
 
@@ -69,7 +71,6 @@ class CommentCopyHook(private val module: MainModule) {
         sInstance = this
     }
 
-
     fun install(cl: ClassLoader) {
         try {
             sCommentViewClass = Class.forName(COMMENT_VIEW_CLASS, false, cl)
@@ -92,7 +93,6 @@ class CommentCopyHook(private val module: MainModule) {
                     + " / 状态=" + (if (module.isEnabled(App.KEY_COMMENT_FREE_COPY, true)) "开启" else "关闭")
         )
     }
-
 
     private fun hookCopyHelpers(cl: ClassLoader): Boolean {
         var any = hookNamedCopyHelper(cl, "com.max.xiaoheihe.utils.q", "y")
@@ -216,7 +216,6 @@ class CommentCopyHook(private val module: MainModule) {
         return null
     }
 
-
     private fun hookClipboard(): Boolean {
         try {
             val method = ClipboardManager::class.java
@@ -285,7 +284,6 @@ class CommentCopyHook(private val module: MainModule) {
     private fun canIntercept(): Boolean {
         return module.isEnabled(App.KEY_COMMENT_FREE_COPY, true) && !freeCopyScreenShowing
     }
-
 
     private fun hookCopyToast(cl: ClassLoader): Boolean {
         var any = hookToastUtil(cl, TOAST_UTIL_CLASS)
@@ -575,7 +573,7 @@ class CommentCopyHook(private val module: MainModule) {
         }
         val inSelf = ArrayList<View>()
         collectCommentViews(start, inSelf, 0, Scan())
-        if (!inSelf.isEmpty()) {
+        if (inSelf.isNotEmpty()) {
             return inSelf[0]
         }
         var parent: ViewParent? = start.parent
@@ -616,7 +614,6 @@ class CommentCopyHook(private val module: MainModule) {
         var nodes = 0
     }
 
-
     private fun findCommentViewFor(copied: CharSequence): View? {
         val recorded = validRecordedView()
         return findCommentView(activityOf(recorded), copied, recorded)
@@ -624,7 +621,7 @@ class CommentCopyHook(private val module: MainModule) {
 
     private fun findCommentView(activity: Activity?, copied: CharSequence, recorded: View?): View? {
         val wanted = normalize(copied)
-        if (wanted.length == 0) {
+        if (wanted.isEmpty()) {
             return null
         }
         if (recorded is TextView && textMatches(normalize(recorded.text), wanted)) {
@@ -708,7 +705,6 @@ class CommentCopyHook(private val module: MainModule) {
     private fun activityOf(anchor: View?): Activity? {
         return if (anchor != null) ViewUtils.findActivity(anchor) else null
     }
-
 
     private fun showCopySheet(commentView: TextView, copiedText: CharSequence, clipboard: Any?) {
         val activity = ViewUtils.findActivity(commentView)
@@ -839,14 +835,13 @@ class CommentCopyHook(private val module: MainModule) {
         return divider
     }
 
-
     private fun showFreeCopyScreen(
         activity: Activity,
         commentView: TextView,
         interceptedText: CharSequence?,
     ) {
         val text = rawCommentText(commentView, interceptedText)
-        if (text == null || text.length == 0) {
+        if (text == null || text.isEmpty()) {
             return
         }
         val dialog = Dialog(activity)
@@ -967,7 +962,6 @@ class CommentCopyHook(private val module: MainModule) {
                     + text.length + " 字，" + (if (selfDrawn) "自绘手柄" else "系统文本选择") + "）"
         )
     }
-
 
     private fun applyCenteredCardWindow(
         window: Window?,
@@ -1094,7 +1088,6 @@ class CommentCopyHook(private val module: MainModule) {
         return if (fallback == null) null else sanitizeCardText(fallback.toString())
     }
 
-
     private fun writeClipboard(clipboard: Any?, text: CharSequence?) {
         try {
             val cleaned: CharSequence = sanitizeCardText(text?.toString())
@@ -1114,14 +1107,8 @@ class CommentCopyHook(private val module: MainModule) {
     }
 
     private fun toast(text: String) {
-        try {
-            suppressToastUntil = 0L
-            val context = App.resolveAppContext()
-            if (context != null) {
-                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
-            }
-        } catch (ignored: Throwable) {
-        }
+        suppressToastUntil = 0L
+        showToast(App.resolveAppContext(), text)
     }
 
     private fun nicknameOf(commentView: View): String? {
@@ -1297,7 +1284,7 @@ class CommentCopyHook(private val module: MainModule) {
         }
 
         private fun textMatches(viewText: String, copied: String): Boolean {
-            if (viewText.length == 0 || copied.length == 0) {
+            if (viewText.isEmpty() || copied.isEmpty()) {
                 return false
             }
             if (viewText == copied) {
@@ -1344,7 +1331,7 @@ class CommentCopyHook(private val module: MainModule) {
             val out = StringBuilder(sb.length)
             for (line in lines) {
                 val trimmed = line.trim { it <= ' ' }
-                if (trimmed.length == 0) {
+                if (trimmed.isEmpty()) {
                     continue
                 }
                 if (out.length > 0) {
@@ -1393,6 +1380,5 @@ class CommentCopyHook(private val module: MainModule) {
             return if (one.length <= 24) one else one.substring(0, 24) + "…"
         }
 
-        private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()
     }
 }

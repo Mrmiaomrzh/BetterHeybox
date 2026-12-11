@@ -105,7 +105,6 @@ class PostImageSaveButtonHook(private val module: MainModule) {
         val decor = host.window?.decorView ?: return null
         val id = ScreenshotIds.id(host, ScreenshotIds.POST_BODY)
         val body = if (id != 0) ScreenshotIds.findDescendantById(decor, id) else null
-        // Web-news posts host their body WebView directly in the post scroller.
         val root = body ?: if (host.javaClass.name.endsWith(".WebNewsPostPageActivityV2")) decor else return null
         if (!root.isShown) return null
         val queue = java.util.ArrayDeque<View>()
@@ -120,7 +119,6 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     private fun nativeImages(host: Activity): List<String> {
-        // Read the post-owned view model directly; pager fragments need not be visible.
         try {
             val base = Class.forName("com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2", false, host.classLoader)
             if (base.isInstance(host)) {
@@ -171,8 +169,6 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     private fun postModel(host: Activity): Any? {
-        // The map name that returns the post view model gets reshuffled between builds
-        // (1.3.402 s5(), 1.3.403+ v5()), so probe the known candidates in order.
         try {
             val base = Class.forName("com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2", false, host.classLoader)
             if (!base.isInstance(host)) return null

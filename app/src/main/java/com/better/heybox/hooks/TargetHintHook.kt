@@ -14,6 +14,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
+import com.better.heybox.ThemeUtils
 
 class TargetHintHook(private val module: MainModule) {
 
@@ -87,7 +88,7 @@ class TargetHintHook(private val module: MainModule) {
             }
             var hasUserGetter = false
             for (m in util.declaredMethods) {
-                if (m.parameterTypes.size != 0 || !Modifier.isStatic(m.modifiers) ||
+                if (m.parameterTypes.isNotEmpty() || !Modifier.isStatic(m.modifiers) ||
                     !userCls.equals(m.returnType)
                 ) {
                     continue
@@ -183,7 +184,6 @@ class TargetHintHook(private val module: MainModule) {
         private val mHiddenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val mVisibleText: String? = visibleText
         @Volatile private var mHiddenText: String? = hiddenText
-        private val mDensity = context.resources.displayMetrics.density
 
         init {
             val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
@@ -204,7 +204,7 @@ class TargetHintHook(private val module: MainModule) {
             mHiddenText = text
         }
 
-        private fun dp(v: Float): Float = v * mDensity
+        private fun dp(v: Float): Float = ThemeUtils.dpF(context, v)
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)

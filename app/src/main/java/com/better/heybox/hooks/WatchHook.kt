@@ -40,7 +40,7 @@ class WatchHook(private val module: MainModule) {
         module.logd(
             Log.INFO, MainModule.TAG,
             (if (pushOnly) "✔ 推送进程动态推送 Hook 安装完成（轻量）：" else "✔ 动态推送 Hook 安装完成：")
-                    + (if (hits.length == 0) "无命中" else hits.toString())
+                    + (if (hits.isEmpty()) "无命中" else hits.toString())
         )
     }
 
@@ -50,7 +50,6 @@ class WatchHook(private val module: MainModule) {
         }
         hits.append(label).append('=').append(target)
     }
-
 
     private fun hookAppOpen(cl: ClassLoader) {
         for (cn in OPEN_HOLDERS) {
@@ -103,7 +102,6 @@ class WatchHook(private val module: MainModule) {
         }
     }
 
-
     private fun hookPushArrive(cl: ClassLoader) {
         for (cn in PUSH_HOLDERS) {
             if (installPushHooks(cl, cn)) {
@@ -150,7 +148,6 @@ class WatchHook(private val module: MainModule) {
         return false
     }
 
-
     private fun hookOkHttp(cl: ClassLoader) {
         if (HttpBridge.installCapture(module, cl)) {
             hit("网络栈", HttpBridge.describe())
@@ -162,7 +159,6 @@ class WatchHook(private val module: MainModule) {
             module.logd(Log.WARN, MainModule.TAG, "✘ 动态推送：未找到可用的 OkHttp 载体类，主动拉取将不可用")
         }
     }
-
 
     private fun hookFeedJson(cl: ClassLoader) {
         var installed = 0
@@ -195,7 +191,6 @@ class WatchHook(private val module: MainModule) {
         }
         module.logd(Log.INFO, MainModule.TAG, "✔ 动态推送：信息流命中 Hook 已安装 ($installed 处)")
     }
-
 
     companion object {
         private val OPEN_HOLDERS = arrayOf(

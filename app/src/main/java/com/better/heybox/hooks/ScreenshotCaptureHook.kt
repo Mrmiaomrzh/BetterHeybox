@@ -23,7 +23,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
@@ -43,6 +42,7 @@ import java.util.ArrayDeque
 import java.lang.reflect.Method
 import kotlin.math.max
 import kotlin.math.min
+import com.better.heybox.util.showToast
 
 class ScreenshotCaptureHook(private val module: MainModule) {
 
@@ -695,11 +695,6 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         val originalBounds = intArrayOf(
             unit.left, unit.top, unit.right, unit.bottom
         )
-        try {
-            cleanup.hideInside(unit)
-        } catch (throwable: Throwable) {
-            module.logd(Log.DEBUG, TAG, "隐藏无关内容失败: $throwable")
-        }
         if (!ScreenshotSelectionManager.isWebView(unit)) {
             try {
                 ScreenshotRenderer.layoutForCapture(unit)
@@ -711,7 +706,6 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                 module.logd(Log.DEBUG, TAG, "补隐藏失败: $throwable")
             }
         }
-
 
         val innerWebs = if (ScreenshotSelectionManager.isWebView(unit)) {
             ArrayList<android.webkit.WebView>()
@@ -837,7 +831,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         val queue = ArrayDeque<View>()
         queue.add(root)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < 400 && found.size < limit) {
+        while (queue.isNotEmpty() && visited++ < 400 && found.size < limit) {
             val current = queue.poll() ?: break
             if (current !== root && ScreenshotSelectionManager.isWebView(current)) {
                 found.add(current as android.webkit.WebView)
@@ -1003,12 +997,9 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     private fun toast(context: Context, message: String) {
         try {
             CommentCopyHook.noteOwnToast(message)
-        } catch (ignored: Throwable) {
+        } catch (_: Throwable) {
         }
-        try {
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        } catch (ignored: Throwable) {
-        }
+        showToast(context, message)
     }
 
     private fun verifyIdsOnce(activity: Activity) {

@@ -41,7 +41,6 @@ internal class LiquidGlassHostLayout(
         val GLASS_TAG: Any = Any()
     }
 
-
     private val mDensity: Float = context.getResources().getDisplayMetrics().density
     private var mDarkMode: Boolean = isSystemNight(context)
     private var mCaptureCount: Int = 0

@@ -7,7 +7,6 @@ object WebViewHider {
 
     private const val MARK = "data-bhx-hide"
 
-
     private val TITLES = arrayOf(
         "相关搜索", "大家都在搜", "都在搜", "相似搜索", "相关推荐",
         "相关内容", "相关话题", "相关视频", "相关活动", "相关动态",

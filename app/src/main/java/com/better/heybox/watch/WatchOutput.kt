@@ -37,7 +37,6 @@ object WatchOutput {
         sModule = module
     }
 
-
     private fun ensureChannel(ctx: Context) {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -87,7 +86,6 @@ object WatchOutput {
             false
         }
     }
-
 
     @JvmStatic
     fun bannerOrToast(activity: Activity?, item: WatchItem) {
@@ -174,7 +172,6 @@ object WatchOutput {
             null
         }
     }
-
 
     @JvmStatic
     fun testBanner(activity: Activity?, item: WatchItem?): Boolean {

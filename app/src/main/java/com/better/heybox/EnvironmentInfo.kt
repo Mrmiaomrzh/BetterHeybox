@@ -5,11 +5,9 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-
+import com.better.heybox.util.formatTime
 
 object EnvironmentInfo {
 
@@ -159,12 +157,6 @@ object EnvironmentInfo {
         } catch (ignored: Throwable) {
             Process.myPid().toString()
         }
-    }
-
-    private fun formatTime(timestamp: Long): String {
-        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
-        format.timeZone = TimeZone.getDefault()
-        return format.format(Date(timestamp))
     }
 
     private fun offsetText(offsetMs: Int): String {

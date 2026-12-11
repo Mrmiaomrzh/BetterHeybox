@@ -6,7 +6,6 @@ import com.better.heybox.HeyboxBuilds
 import com.better.heybox.MainModule
 import java.lang.reflect.Method
 
-/** Freeze the last cached bottom-tab configuration on the analyzed host build. */
 class BottomTabUpdateHook(private val module: MainModule) {
 
     private val TAB_LIST_CLASSES = arrayOf(

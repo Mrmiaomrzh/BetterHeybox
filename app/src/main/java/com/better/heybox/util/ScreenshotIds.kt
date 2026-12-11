@@ -26,6 +26,9 @@ object ScreenshotIds {
 
     const val POST_TITLE = "tv_title"
     const val POST_TEXT = "tv_content"
+    const val POST_DESC = "tv_desc"
+
+    val POST_TEXT_CANDIDATES = arrayOf(POST_TEXT, POST_DESC)
 
     val TAGS = arrayOf(
         "vg_hashtag",
@@ -269,7 +272,7 @@ object ScreenshotIds {
         val queue = ArrayDeque<View>()
         queue.add(root)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < 4000) {
+        while (queue.isNotEmpty() && visited++ < 4000) {
             val current = queue.poll() ?: break
             if (current !== root && current.id == viewId) {
                 return current

@@ -89,7 +89,7 @@ object ScreenshotRenderer {
         val queue = ArrayDeque<View>()
         queue.add(root)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < EXPAND_NODES) {
+        while (queue.isNotEmpty() && visited++ < EXPAND_NODES) {
             val current = queue.poll()
             if (current is TextView) {
                 val text = current
@@ -115,7 +115,7 @@ object ScreenshotRenderer {
         val queue = ArrayDeque<View>()
         queue.add(root)
         var visited = 0
-        while (!queue.isEmpty() && visited++ < EXPAND_NODES) {
+        while (queue.isNotEmpty() && visited++ < EXPAND_NODES) {
             val current = queue.poll()
             if (current is TextView && current.isShown && current.isClickable) {
                 val raw: CharSequence? = current.text
@@ -229,7 +229,6 @@ object ScreenshotRenderer {
             unit.layout(0, 0, width, height)
 
             if (beforeDraw != null) {
-
 
                 try {
                     beforeDraw.run()

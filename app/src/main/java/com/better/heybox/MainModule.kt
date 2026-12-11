@@ -49,6 +49,7 @@ import com.better.heybox.hooks.SubCommentExpandHook
 import com.better.heybox.hooks.TargetHintHook
 import com.better.heybox.hooks.TrackerBlockHook
 import com.better.heybox.hooks.TextSelectHook
+import com.better.heybox.hooks.TimeFormatHook
 import com.better.heybox.hooks.VideoDownloadHook
 import com.better.heybox.hooks.WatchHook
 import com.better.heybox.hooks.WebViewDevToolsHook
@@ -92,9 +93,6 @@ class MainModule private constructor(private val param: PackageParam) {
         }
     }
 
-
-
-
     fun probe(member: Member, onHit: Runnable) {
         with(param) {
             member.intercept(YukiHookPriority.HIGHEST) {
@@ -124,7 +122,6 @@ class MainModule private constructor(private val param: PackageParam) {
         taskHook?.shutdown()
 
     }
-
 
     private fun log(level: Int, tag: String, msg: String) {
         frameworkLog(level, tag, msg, null)
@@ -320,6 +317,8 @@ class MainModule private constructor(private val param: PackageParam) {
         registerHook("评论自由复制", CommentCopyHook(this)::install, cl,
             App.KEY_COMMENT_FREE_COPY, App.KEY_CUSTOM_TEXT_SELECT,
             App.KEY_SCREENSHOT_ENABLED, App.KEY_COMMENT_REPLY_PANEL)
+        registerHook("自定义时间显示", TimeFormatHook(this)::install, cl,
+            App.KEY_TIME_FORMAT)
         registerHook("评论分享面板", CommentSharePanelHook(this)::install, cl)
         registerHook("评论图片批量保存", CommentImageSaveHook(this)::install, cl)
         registerHook("帖子分享批量保存", PostShareImageSaveHook(this)::install, cl)
@@ -462,7 +461,7 @@ class MainModule private constructor(private val param: PackageParam) {
             return true
         }
         for (key in keys) {
-            val def = App.BOOLEAN_DEFAULTS[key]
+            val def = App.booleanDefaults[key]
             if (def != null) {
                 if (isEnabled(key, def)) {
                     return true
@@ -557,7 +556,7 @@ class MainModule private constructor(private val param: PackageParam) {
             val editor = local.edit()
             for ((key, value) in snapshot) {
                 if (key !in LEGACY_SUPPORTED_KEYS || local.contains(key)) continue
-                val booleanKey = key in App.BOOLEAN_DEFAULTS ||
+                val booleanKey = key in App.booleanDefaults ||
                     key == App.KEY_DAILY_TASK_RESET
                 when {
                     booleanKey && value is Boolean -> editor.putBoolean(key, value)

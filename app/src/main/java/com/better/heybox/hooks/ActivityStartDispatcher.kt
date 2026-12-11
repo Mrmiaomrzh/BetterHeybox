@@ -6,16 +6,8 @@ import com.better.heybox.MainModule
 import java.lang.reflect.Method
 import java.util.concurrent.CopyOnWriteArrayList
 
-   
-                                          
-  
-                                      
-                                       
-                                                      
-   
 object ActivityStartDispatcher {
 
-                                           
     class Veto(val value: Any?)
 
     private val lock = Any()
@@ -29,10 +21,6 @@ object ActivityStartDispatcher {
         val handler: (Method, Intent) -> Veto?
     )
 
-       
-                                           
-                                                                         
-       
     fun add(
         module: MainModule,
         name: String,
@@ -81,7 +69,7 @@ object ActivityStartDispatcher {
                                     val veto = dispatch(h)
                                     if (veto != null) return@intercept veto.value
                                 }
-                                                                  
+
                                 for (h in snapshot) {
                                     if (!h.recheckAfterHandlers) continue
                                     val veto = dispatch(h)
@@ -96,7 +84,7 @@ object ActivityStartDispatcher {
                     installedMethods.add(method)
                     installed++
                 } catch (t: Throwable) {
-                                       
+
                     module.logd(
                         Log.WARN, MainModule.TAG, "✘ 共享 execStartActivity 重载安装失败", t
                     )

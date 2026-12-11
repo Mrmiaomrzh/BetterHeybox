@@ -47,7 +47,6 @@ class MessageRedDotHook(private val module: MainModule) {
     private fun hookUnreadFlag(cl: ClassLoader): Boolean {
         return try {
             val context = App.resolveAppContext()
-            // 1.3.400 这批 build 用 f.v() 读 HAS_UNREAD_MSG，更老的 build 用 c.v()。
             val cacheClass =
                 if (HeyboxBuilds.isVerified(context)) "com.max.hbcache.f" else "com.max.hbcache.c"
             val cls: Class<*> = Class.forName(cacheClass, false, cl)
@@ -253,7 +252,7 @@ class MessageRedDotHook(private val module: MainModule) {
                     continue
                 }
                 val value = text.toString().trim()
-                if (!value.isEmpty()) {
+                if (value.isNotEmpty()) {
                     return value
                 }
             }
@@ -380,7 +379,7 @@ class MessageRedDotHook(private val module: MainModule) {
                 }
                 sb.append(value)
             }
-            return if (sb.length == 0) "—" else sb.toString()
+            return if (sb.isEmpty()) "—" else sb.toString()
         }
 
         private fun onOff(enabled: Boolean): String = if (enabled) "隐藏" else "保留"
@@ -413,7 +412,7 @@ class MessageRedDotHook(private val module: MainModule) {
             val out: MutableSet<String> = LinkedHashSet<String>()
             for (line in raw.split("\n")) {
                 val name = line.trim()
-                if (!name.isEmpty() && !name.startsWith("#")) {
+                if (name.isNotEmpty() && !name.startsWith("#")) {
                     out.add(name)
                 }
             }
@@ -422,7 +421,7 @@ class MessageRedDotHook(private val module: MainModule) {
 
         private fun loadObserved() {
             val loaded = parseNames(HeyboxPrefs.getString(KEY_OBSERVED, ""))
-            if (!loaded.isEmpty()) {
+            if (loaded.isNotEmpty()) {
                 sObserved = LinkedHashSet<String>(loaded)
             }
         }

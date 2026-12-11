@@ -15,6 +15,7 @@ import android.widget.TextView
 import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.Deque
+import com.better.heybox.ThemeUtils
 
 object WatchBanner {
 
@@ -67,7 +68,7 @@ object WatchBanner {
                 return
             }
             var n: Pending? = null
-            while (!QUEUE.isEmpty()) {
+            while (QUEUE.isNotEmpty()) {
                 val p = QUEUE.pollFirst() ?: break
                 if (p.activity.get() != null) {
                     n = p
@@ -218,7 +219,5 @@ object WatchBanner {
         }
     }
 
-    private fun dp(a: Activity, v: Int): Int {
-        return (v * a.resources.displayMetrics.density + 0.5f).toInt()
-    }
+    private fun dp(a: Activity, v: Int): Int = ThemeUtils.dp(a, v.toFloat())
 }

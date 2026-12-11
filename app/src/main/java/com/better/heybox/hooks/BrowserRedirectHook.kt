@@ -31,7 +31,6 @@ class BrowserRedirectHook(private val module: MainModule) {
 
     @Volatile private var cachedTargetUsable = false
 
-
     private val loadUrlHandler: (WebView?, String) -> Boolean = { webView, url ->
         if (!shouldRedirect(url)) {
             false
@@ -113,7 +112,6 @@ class BrowserRedirectHook(private val module: MainModule) {
                 module.logd(Log.WARN, MainModule.TAG, "✘ 浏览器重定向入口 Hook 失败: $className", t)
             }
         }
-
 
         val loads = if (
             WebViewLoadUrlDispatcher.add(module, "浏览器重定向", handler = loadUrlHandler)
@@ -498,7 +496,6 @@ class BrowserRedirectHook(private val module: MainModule) {
         }
         return true
     }
-
 
     private class LogEntry(val at: Long, val url: String, var title: String?)
 

@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Matcher
 import java.util.regex.Pattern
+import com.better.heybox.util.stringify
 
 class CommentFilterHook(module: MainModule) {
 
@@ -90,7 +91,6 @@ class CommentFilterHook(module: MainModule) {
         )
     }
 
-
     private fun hookPostCommentsGetter(cl: ClassLoader): Boolean {
         try {
             val model = Class.forName(POST_COMMENT_SECTION_CLASS, false, cl)
@@ -153,7 +153,6 @@ class CommentFilterHook(module: MainModule) {
         module.logd(Log.INFO, MainModule.TAG, "屏蔽评论[数据层] 本页共屏蔽 " + blocked + " 层")
         return keep
     }
-
 
     private fun hookSubCommentRowViews(cl: ClassLoader): Boolean {
         try {
@@ -224,7 +223,6 @@ class CommentFilterHook(module: MainModule) {
             return null
         }
     }
-
 
     private fun hookCommentAdapterBinds(cl: ClassLoader): Int {
         var installed = 0
@@ -331,7 +329,6 @@ class CommentFilterHook(module: MainModule) {
         }
     }
 
-
     private fun hookBaseAdapterBind(cl: ClassLoader): Boolean {
 
         val ok = BaseAdapterBindDispatcher.add(module, cl, object : BaseAdapterBindDispatcher.Callback {
@@ -386,7 +383,6 @@ class CommentFilterHook(module: MainModule) {
             module.logd(Log.WARN, MainModule.TAG, "评论列表过滤异常，放行: " + t)
         }
     }
-
 
     private fun hookSubCommentRowBinds(cl: ClassLoader): Int {
         var installed = 0
@@ -475,7 +471,6 @@ class CommentFilterHook(module: MainModule) {
         return result
     }
 
-
     private fun hookSubCommentListFilter(cl: ClassLoader): Boolean {
         try {
             val cls = Class.forName(SUB_COMMENT_VIEW_CLASS, false, cl)
@@ -489,7 +484,6 @@ class CommentFilterHook(module: MainModule) {
             return false
         }
     }
-
 
     private fun hookEpoxyItemRows(cl: ClassLoader): Int {
         var installed = 0
@@ -559,8 +553,6 @@ class CommentFilterHook(module: MainModule) {
         if (item == null) {
             return ""
         }
-        // 1149 uses c0(): String; 1150 uses d0(): String and c0() is an enum.
-        // A recognized getter is authoritative even for plain or empty text.
         knownCommentItemText(item)?.let { return it }
         val direct = safeGet(item, "c0")
         for (method in item.javaClass.methods) {
@@ -736,7 +728,7 @@ class CommentFilterHook(module: MainModule) {
             val group = view
             for (i in 0 until group.childCount) {
                 val text = firstText(group.getChildAt(i), depth + 1)
-                if (!text.isEmpty()) {
+                if (text.isNotEmpty()) {
                     return text
                 }
             }
@@ -757,7 +749,6 @@ class CommentFilterHook(module: MainModule) {
         }
         FeedItemHider.restore(view)
     }
-
 
     private fun isEnabled(): Boolean {
         return module.isEnabled(App.KEY_BLOCK_CY_COMMENT, false)
@@ -1028,7 +1019,7 @@ class CommentFilterHook(module: MainModule) {
     }
 
     private fun relayReason(text: String?, comment: Any?, ignoreEmoji: Boolean): String? {
-        if (text == null || text.length == 0) {
+        if (text == null || text.isEmpty()) {
             return null
         }
         if (text.length > MAX_GAME_SCAN_LENGTH) {
@@ -1236,7 +1227,7 @@ class CommentFilterHook(module: MainModule) {
             return
         }
         val comments = commentList(item)
-        val comment = if (comments != null && !comments.isEmpty()) comments[0]
+        val comment = if (comments != null && comments.isNotEmpty()) comments[0]
         else (if (isCommentObj(item)) item else null)
         if (comment == null) {
             return
@@ -1261,7 +1252,6 @@ class CommentFilterHook(module: MainModule) {
         val text = INVISIBLE.matcher(raw).replaceAll("").lowercase(Locale.ROOT)
         return "cy" == text || "插眼" == text
     }
-
 
     private fun keywordHit(text: String?, matchers: List<Any?>): String? {
         if (text == null || text.isEmpty()) {
@@ -1316,7 +1306,6 @@ class CommentFilterHook(module: MainModule) {
         return list
     }
 
-
     private fun registerAdapter(adapter: Any) {
         synchronized(adapterRefs) {
             adapterRefs[adapter] = true
@@ -1328,7 +1317,7 @@ class CommentFilterHook(module: MainModule) {
         val snapshot: Array<Any> = synchronized(adapterRefs) {
             adapterRefs.keys.toTypedArray()
         }
-        if (snapshot.size == 0 || main == null) {
+        if (snapshot.isEmpty() || main == null) {
             return
         }
         main.post {
@@ -1346,7 +1335,6 @@ class CommentFilterHook(module: MainModule) {
             )
         }
     }
-
 
     private fun safeGet(item: Any?, getter: String): String {
         val value = safeInvoke(item, getter)
@@ -1366,7 +1354,7 @@ class CommentFilterHook(module: MainModule) {
     }
 
     private fun findGetter(cls: Class<*>, name: String, vararg params: Class<*>): Method? {
-        val key = if (params.size == 0) name else name + ":" + params[0].name
+        val key = if (params.isEmpty()) name else name + ":" + params[0].name
         var byName = getterCache[cls]
         if (byName == null) {
             val created = ConcurrentHashMap<String, Any?>()
@@ -1402,16 +1390,16 @@ class CommentFilterHook(module: MainModule) {
         val sb = StringBuilder()
         sb.append("屏蔽评论[").append(where).append("] 原因=").append(reason)
         val comments = commentList(item)
-        val first = if (comments != null && !comments.isEmpty()) comments[0]
+        val first = if (comments != null && comments.isNotEmpty()) comments[0]
         else (if (isCommentObj(item)) item else null)
         if (first != null) {
             val id = safeGet(first, "getCommentid")
-            if (!id.isEmpty()) {
+            if (id.isNotEmpty()) {
                 sb.append(", commentid=").append(id)
             }
             val user = safeInvoke(first, "getUser")
             val author = if (user == null) "" else safeGet(user, "getUsername")
-            if (!author.isEmpty()) {
+            if (author.isNotEmpty()) {
                 sb.append(", 作者=").append(author)
             }
             if (module.isEnabled(App.KEY_VERBOSE_LOG, false)) {
@@ -1596,4 +1584,3 @@ class CommentFilterHook(module: MainModule) {
     }
 }
 
-private fun stringify(value: Any?): String = if (value == null) "null" else value.toString()

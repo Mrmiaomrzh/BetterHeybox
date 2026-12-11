@@ -6,6 +6,7 @@ import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.MainModule
 import java.util.IdentityHashMap
+import com.better.heybox.util.appendBatchSaveAction
 
 class PostShareImageSaveHook(private val module: MainModule) {
     private val snapshots = IdentityHashMap<Any, List<String>>()
@@ -26,7 +27,7 @@ class PostShareImageSaveHook(private val module: MainModule) {
                     if (gate && model != null && actions is MutableList<*> &&
                         imagesFor(model, chain.arg(0) as? Context).isNotEmpty()) {
                         @Suppress("UNCHECKED_CAST")
-                        appendAction(actions as MutableList<Any?>, chain.arg(0) as? Context, cl)
+                        appendBatchSaveAction(actions as MutableList<Any?>, chain.arg(0) as? Context, cl, ACTION_TAG)
                     } else if (gate && model != null) {
                         val modelName = model.javaClass.name
                         if (modelName.contains("LinkPostForwardModel")) {
@@ -131,19 +132,6 @@ class PostShareImageSaveHook(private val module: MainModule) {
     private fun call(receiver: Any?, method: String): Any? = try {
         receiver?.javaClass?.getMethod(method)?.invoke(receiver)
     } catch (_: Throwable) { null }
-
-    private fun appendAction(actions: MutableList<Any?>, context: Context?, cl: ClassLoader) {
-        if (actions.any { call(call(it, "getAction"), "getActionTag") == ACTION_TAG }) return
-        val actionType = Class.forName("com.max.data.model.share.IAction", false, cl)
-        val customType = Class.forName("com.max.data.model.share.IAction\$CustomAction", false, cl)
-        val itemType = Class.forName("com.max.data.bean.share.ActionObj", false, cl)
-        val icon = context?.resources?.getIdentifier("bbs_sharebutton_download_46x46", "drawable", MainModule.TARGET_PKG) ?: 0
-        val action = customType.getConstructor(String::class.java).newInstance(ACTION_TAG)
-        val item = itemType.getConstructor(String::class.java, Int::class.javaObjectType, String::class.java,
-            String::class.java, String::class.java, String::class.java, actionType)
-            .newInstance("批量保存原图", icon, null, null, null, null, action)
-        actions.add(item)
-    }
 
     companion object { private const val ACTION_TAG = "BetterHeyboxPostBatchSaveImages" }
 }

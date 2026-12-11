@@ -7,6 +7,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import com.better.heybox.util.stringify
 
 object WatchSeen {
 
@@ -85,7 +86,7 @@ object WatchSeen {
         val raw = HeyboxPrefs.getString(App.KEY_WATCH_SEEN, "")!!
         for (s in raw.split(Regex(","))) {
             val v = s.trim()
-            if (!v.isEmpty()) {
+            if (v.isNotEmpty()) {
                 set.add(v)
             }
         }
@@ -158,7 +159,6 @@ object WatchSeen {
         }
     }
 
-
     private var sBaselined: MutableSet<String>? = null
 
     private fun baselined(): MutableSet<String> {
@@ -170,7 +170,7 @@ object WatchSeen {
         val raw = HeyboxPrefs.getString(App.KEY_WATCH_BASELINED, "")!!
         for (s in raw.split(Regex(","))) {
             val v = s.trim()
-            if (!v.isEmpty()) {
+            if (v.isNotEmpty()) {
                 set.add(v)
             }
         }
@@ -247,4 +247,3 @@ object WatchSeen {
     }
 }
 
-private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()

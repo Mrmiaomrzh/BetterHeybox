@@ -11,6 +11,7 @@ import java.util.HashMap
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.regex.Pattern
+import com.better.heybox.util.stringify
 
 object WatchFetcher {
 
@@ -109,7 +110,7 @@ object WatchFetcher {
             backoff = THROTTLE_MAX_MS
         }
         sThrottleUntil = System.currentTimeMillis() + backoff
-        log(
+        watchLog(sModule, 
             Log.WARN,
             "接口返回非 JSON（" + source + "），判定为限流/反爬，本轮停止抓取，"
                 + (backoff / 1000L) + " 秒后再试"
@@ -134,7 +135,6 @@ object WatchFetcher {
         }
         return s.contains("show_captcha") || s.contains("need_captcha")
     }
-
 
     @JvmStatic
     fun userPostsUrl(userId: String?, limit: Int): String =
@@ -161,23 +161,22 @@ object WatchFetcher {
             }
         }
         if (body == null || body.isEmpty()) {
-            log(Log.WARN, "user_posts 无响应 userid=" + userId)
+            watchLog(sModule, Log.WARN, "user_posts 无响应 userid=" + userId)
             return out
         }
         try {
             collect(JSONObject(body), out, 0)
             resetThrottle()
         } catch (t: Throwable) {
-            log(Log.WARN, "user_posts 解析失败 userid=" + userId + " : " + t)
+            watchLog(sModule, Log.WARN, "user_posts 解析失败 userid=" + userId + " : " + t)
         }
         if (out.isEmpty()) {
-            log(Log.DEBUG, "user_posts userid=" + userId + " 无新增内容")
+            watchLog(sModule, Log.DEBUG, "user_posts userid=" + userId + " 无新增内容")
         } else {
-            log(Log.INFO, "user_posts userid=" + userId + " 解析出 " + out.size + " 条")
+            watchLog(sModule, Log.INFO, "user_posts userid=" + userId + " 解析出 " + out.size + " 条")
         }
         return out
     }
-
 
     @JvmStatic
     fun fetchFollowing(limit: Int): MutableList<Array<String>> {
@@ -192,7 +191,7 @@ object WatchFetcher {
             }
         }
         if (body == null || body.isEmpty()) {
-            log(Log.WARN, "关注列表无响应（可能未登录或端点变化）")
+            watchLog(sModule, Log.WARN, "关注列表无响应（可能未登录或端点变化）")
             return out
         }
         try {
@@ -215,13 +214,12 @@ object WatchFetcher {
             for (e in seen.entries) {
                 out.add(stringArrayOf(e.key, e.value))
             }
-            log(Log.INFO, "关注列表导入：" + usedPath + " 解析出 " + out.size + " 个用户")
+            watchLog(sModule, Log.INFO, "关注列表导入：" + usedPath + " 解析出 " + out.size + " 个用户")
         } catch (t: Throwable) {
-            log(Log.WARN, "关注列表解析失败: " + t)
+            watchLog(sModule, Log.WARN, "关注列表解析失败: " + t)
         }
         return out
     }
-
 
     @JvmStatic
     fun fetchFollowedTopics(limit: Int): MutableList<Array<String>> {
@@ -237,9 +235,9 @@ object WatchFetcher {
             out.addAll(fetchRecentTopics(limit))
         }
         if (out.isEmpty()) {
-            log(Log.WARN, "没有可导入的话题：关注话题接口不可用，最近也没浏览过话题")
+            watchLog(sModule, Log.WARN, "没有可导入的话题：关注话题接口不可用，最近也没浏览过话题")
         } else {
-            log(Log.INFO, "可导入话题共 " + out.size + " 个")
+            watchLog(sModule, Log.INFO, "可导入话题共 " + out.size + " 个")
         }
         return out
     }
@@ -248,7 +246,7 @@ object WatchFetcher {
     fun fetchRecentTopics(limit: Int): MutableList<Array<String>> {
         val ids = HttpBridge.recentTopicIds()
         if (ids.isEmpty()) {
-            log(Log.INFO, "最近浏览话题为空（在小黑盒里点开任意话题页即可记录）")
+            watchLog(sModule, Log.INFO, "最近浏览话题为空（在小黑盒里点开任意话题页即可记录）")
             return ArrayList()
         }
         return fetchTopicInfos(ids, limit)
@@ -270,7 +268,7 @@ object WatchFetcher {
         }
         val body = HttpBridge.get(BASE + TOPIC_INFO_PATH + "?topic_ids=" + sb, BASE_HEADERS)
         if (body == null || body.isEmpty()) {
-            log(Log.WARN, "话题名解析无响应")
+            watchLog(sModule, Log.WARN, "话题名解析无响应")
             return out
         }
         try {
@@ -293,9 +291,9 @@ object WatchFetcher {
             for (e in seen.entries) {
                 out.add(stringArrayOf(e.key, e.value))
             }
-            log(Log.INFO, "话题名解析出 " + out.size + " 个")
+            watchLog(sModule, Log.INFO, "话题名解析出 " + out.size + " 个")
         } catch (t: Throwable) {
-            log(Log.WARN, "话题名解析异常: " + t)
+            watchLog(sModule, Log.WARN, "话题名解析异常: " + t)
         }
         return out
     }
@@ -315,13 +313,13 @@ object WatchFetcher {
             if (body != null && body.length > 20) {
                 out.addAll(parseTopicPairs(body, limit))
             }
-            if (!out.isEmpty()) {
-                log(Log.INFO, "话题搜索 " + path + " [" + keyword + "] → " + out.size + " 个")
+            if (out.isNotEmpty()) {
+                watchLog(sModule, Log.INFO, "话题搜索 " + path + " [" + keyword + "] → " + out.size + " 个")
                 return out
             }
             sleepQuiet(300)
         }
-        log(Log.INFO, "话题搜索无结果 [" + keyword + "]")
+        watchLog(sModule, Log.INFO, "话题搜索无结果 [" + keyword + "]")
         return out
     }
 
@@ -354,7 +352,7 @@ object WatchFetcher {
                 out.add(stringArrayOf(if (e.value.isEmpty()) null else e.value, e.key))
             }
         } catch (t: Throwable) {
-            log(Log.WARN, "话题解析失败: " + t)
+            watchLog(sModule, Log.WARN, "话题解析失败: " + t)
         }
         return out
     }
@@ -377,10 +375,10 @@ object WatchFetcher {
                         try {
                             collect(JSONObject(body), out, 0)
                         } catch (t: Throwable) {
-                            log(Log.WARN, "话题帖解析失败 " + path + " : " + t)
+                            watchLog(sModule, Log.WARN, "话题帖解析失败 " + path + " : " + t)
                         }
-                        if (!out.isEmpty()) {
-                            log(Log.INFO, "话题帖 " + path + q.split("&")[0] + " → " + out.size + " 条")
+                        if (out.isNotEmpty()) {
+                            watchLog(sModule, Log.INFO, "话题帖 " + path + q.split("&")[0] + " → " + out.size + " 条")
                             return out
                         }
                     }
@@ -389,10 +387,10 @@ object WatchFetcher {
             }
         }
         if (topicName != null && topicName.isNotEmpty()) {
-            log(Log.INFO, "话题无 id，退化为关键词搜索：" + topicName)
+            watchLog(sModule, Log.INFO, "话题无 id，退化为关键词搜索：" + topicName)
             return fetchKeywordPosts(topicName, limit)
         }
-        log(Log.WARN, "话题取数失败 topicId=" + topicId + " name=" + topicName)
+        watchLog(sModule, Log.WARN, "话题取数失败 topicId=" + topicId + " name=" + topicName)
         return out
     }
 
@@ -415,15 +413,15 @@ object WatchFetcher {
             try {
                 collect(JSONObject(body), out, 0)
             } catch (t: Throwable) {
-                log(Log.WARN, "关键词搜索解析失败 " + path + " : " + t)
+                watchLog(sModule, Log.WARN, "关键词搜索解析失败 " + path + " : " + t)
             }
-            if (!out.isEmpty()) {
-                log(Log.INFO, "关键词搜索 " + path + " [" + keyword + "] → " + out.size + " 条")
+            if (out.isNotEmpty()) {
+                watchLog(sModule, Log.INFO, "关键词搜索 " + path + " [" + keyword + "] → " + out.size + " 条")
                 return out
             }
             sleepQuiet(400)
         }
-        log(Log.INFO, "关键词搜索无结果 [" + keyword + "]")
+        watchLog(sModule, Log.INFO, "关键词搜索无结果 [" + keyword + "]")
         return out
     }
 
@@ -451,7 +449,7 @@ object WatchFetcher {
                 }
             }
         }
-        log(Log.INFO, "推荐关键词候选 " + out.size + " 个")
+        watchLog(sModule, Log.INFO, "推荐关键词候选 " + out.size + " 个")
         return out
     }
 
@@ -493,7 +491,7 @@ object WatchFetcher {
                 if (body.trim().startsWith("[")) JSONArray(body) else JSONObject(body)
             collectWords(root, out, limit, 0)
         } catch (t: Throwable) {
-            log(Log.WARN, "推荐关键词解析失败: " + t)
+            watchLog(sModule, Log.WARN, "推荐关键词解析失败: " + t)
         }
     }
 
@@ -542,11 +540,11 @@ object WatchFetcher {
 
     private fun logBody(tag: String, body: String?) {
         if (body == null) {
-            log(Log.WARN, tag + " 响应为空")
+            watchLog(sModule, Log.WARN, tag + " 响应为空")
             return
         }
         val s = body.replace('\n', ' ').replace('\r', ' ').trim()
-        log(
+        watchLog(sModule, 
             Log.WARN, tag + " body[" + body.length + "]=" +
                 (if (s.length > 240) s.substring(0, 240) + "…" else s)
         )
@@ -559,7 +557,6 @@ object WatchFetcher {
             Thread.currentThread().interrupt()
         }
     }
-
 
     private fun collect(node: Any?, out: MutableList<WatchItem>, depth: Int) {
         collect(node, out, depth, null)
@@ -769,7 +766,6 @@ object WatchFetcher {
 
     private fun nz(s: String?): String = if (s == null) "" else s
 
-    private fun stringify(v: Any?): String = if (v == null) "null" else v.toString()
 
     @Suppress("UNCHECKED_CAST")
     private fun stringArrayOf(first: String?, second: String?): Array<String> =
@@ -786,10 +782,4 @@ object WatchFetcher {
         return ArrayList(map.values)
     }
 
-    private fun log(level: Int, msg: String) {
-        val m = sModule
-        if (m != null) {
-            m.logd(level, MainModule.TAG, "[动态推送] " + msg)
-        }
-    }
 }

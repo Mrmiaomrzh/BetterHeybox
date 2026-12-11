@@ -7,12 +7,6 @@ import com.better.heybox.MainModule
 import com.better.heybox.ViewUtils
 import java.util.concurrent.CopyOnWriteArrayList
 
-   
-                                                                     
-  
-                                        
-                             
-   
 object MainActivityHookDispatcher {
 
     private val lock = Any()
@@ -74,7 +68,7 @@ object MainActivityHookDispatcher {
             }
             if (!onResumeHooked) {
                 try {
-                                                           
+
                     var owner: Class<*>? = main
                     var onResume: java.lang.reflect.Method? = null
                     while (owner != null && onResume == null) {
@@ -115,7 +109,7 @@ object MainActivityHookDispatcher {
                 module.logd(Log.WARN, MainModule.TAG, "共享 MainActivity\$j 挂点：类解析失败: $t")
                 return
             }
-                                                         
+
             val b = ViewUtils.findMethod(observer, "b", Boolean::class.javaPrimitiveType!!)
                 ?: ViewUtils.findMethod(observer, "b", Boolean::class.javaObjectType)
             if (b == null) {

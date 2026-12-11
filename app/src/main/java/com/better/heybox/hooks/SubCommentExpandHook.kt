@@ -174,7 +174,7 @@ class SubCommentExpandHook(private val module: MainModule) {
         }
         val more: Boolean
         synchronized(queueLock) {
-            more = !pending.isEmpty()
+            more = pending.isNotEmpty()
             if (!more) {
                 drainScheduled = false
             }

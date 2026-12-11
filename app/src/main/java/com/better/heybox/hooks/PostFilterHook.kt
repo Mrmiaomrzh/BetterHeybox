@@ -23,6 +23,7 @@ import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
+import com.better.heybox.util.stringify
 
 class PostFilterHook(module: MainModule) {
 
@@ -256,7 +257,6 @@ class PostFilterHook(module: MainModule) {
         }
         return list
     }
-
 
     private fun hookBbsLinkListGetter(cl: ClassLoader) {
         try {
@@ -565,7 +565,7 @@ class PostFilterHook(module: MainModule) {
     }
 
     private fun clearBlockedIndex() {
-        if (!blockedTitles.isEmpty()) {
+        if (blockedTitles.isNotEmpty()) {
             blockedTitles.clear()
         }
     }
@@ -686,7 +686,7 @@ class PostFilterHook(module: MainModule) {
             }
             val link = safeInvoke(result, "getLinkContent")
             val title = if (link == null) "" else safeGet(link, "getTitle")
-            if (cfg().aiEnabled && !title.isEmpty()) {
+            if (cfg().aiEnabled && title.isNotEmpty()) {
                 val verdict: Boolean? = AIClickbaitChecker.getCached(title)
                 if (verdict != null && verdict) {
                     module.logd(Log.INFO, MainModule.TAG, "AI 判定标题党（缓存）: " + abbreviate(title))
@@ -726,7 +726,6 @@ class PostFilterHook(module: MainModule) {
         postModelCache[c] = isPost
         return isPost
     }
-
 
     private fun videoBlocked(item: Any?): Boolean {
         if (item == null || !cfg().blockVideo) {
@@ -1179,7 +1178,6 @@ class PostFilterHook(module: MainModule) {
         }
     }
 
-
     private fun applySyncFilters(item: Any?): Boolean {
         return applySyncFilters(item, "列表绑定")
     }
@@ -1274,7 +1272,6 @@ class PostFilterHook(module: MainModule) {
         }
     }
 
-
     private inner class FilterText(private val item: Any) {
         val title by lazy { safeTitle(item) }
         val text by lazy { safeText(item) }
@@ -1314,7 +1311,7 @@ class PostFilterHook(module: MainModule) {
             val value = fields[i]
             val lowered = value?.lowercase(Locale.getDefault()) ?: ""
             lower[i] = lowered
-            if (!lowered.isEmpty()) {
+            if (lowered.isNotEmpty()) {
                 hasText = true
             }
         }
@@ -1737,14 +1734,13 @@ class PostFilterHook(module: MainModule) {
         return cfg().keywords
     }
 
-
     private fun postCacheKey(bbsLink: Any?): String? {
         val title = safeTitle(bbsLink)
-        if (!title.isEmpty()) {
+        if (title.isNotEmpty()) {
             return title
         }
         val text = safeText(bbsLink)
-        if (!text.isEmpty()) {
+        if (text.isNotEmpty()) {
             return text.substring(0, Math.min(text.length, 64))
         }
         return null
@@ -1862,5 +1858,3 @@ class PostFilterHook(module: MainModule) {
         }
     }
 }
-
-private fun stringify(value: Any?): String = if (value == null) "null" else value.toString()

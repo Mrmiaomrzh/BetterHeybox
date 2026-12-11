@@ -19,7 +19,6 @@ import android.webkit.WebView
 import android.widget.EditText
 import android.widget.PopupWindow
 import android.widget.TextView
-import android.widget.Toast
 import com.better.heybox.App
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
@@ -37,6 +36,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import com.better.heybox.util.showToast
 
 class MyTaskHook(private val module: MainModule) {
 
@@ -137,7 +137,7 @@ class MyTaskHook(private val module: MainModule) {
     }
 
     private fun hookMainResume(cl: ClassLoader) {
-                                         
+
         MainActivityHookDispatcher.addOnResume(module, cl, "我的任务") { act ->
             main.post { maybeRun(act) }
         }
@@ -1174,16 +1174,7 @@ class MyTaskHook(private val module: MainModule) {
     }
 
     private fun toast(message: String) {
-        try {
-            var ctx: Context? = currentActivity
-            if (ctx == null) {
-                ctx = App.resolveAppContext()
-            }
-            if (ctx != null) {
-                Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
-            }
-        } catch (ignored: Throwable) {
-        }
+        showToast(currentActivity ?: App.resolveAppContext(), message)
     }
 
     companion object {

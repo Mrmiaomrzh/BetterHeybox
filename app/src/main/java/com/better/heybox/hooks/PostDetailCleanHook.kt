@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.min
+import com.better.heybox.util.isRecyclerView
 
 class PostDetailCleanHook(private val module: MainModule) {
 
@@ -1205,17 +1206,6 @@ class PostDetailCleanHook(private val module: MainModule) {
                 depth++
             }
             return null
-        }
-
-        private fun isRecyclerView(view: View): Boolean {
-            var cls: Class<*>? = view.javaClass
-            while (cls != null) {
-                if ("androidx.recyclerview.widget.RecyclerView" == cls.name) {
-                    return true
-                }
-                cls = cls.superclass
-            }
-            return false
         }
 
         private fun applyTopicNoClick(root: View): Boolean {

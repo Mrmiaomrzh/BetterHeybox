@@ -4,12 +4,6 @@ import android.util.Log
 import com.better.heybox.MainModule
 import java.util.concurrent.CopyOnWriteArrayList
 
-   
-                                                                
-  
-                                  
-                                    
-   
 object BaseAdapterBindDispatcher {
 
     private const val BASE_ADAPTER_CLASS = "com.max.hbcommon.base.adapter.s"
@@ -18,10 +12,8 @@ object BaseAdapterBindDispatcher {
     interface Callback {
         val name: String
 
-                                         
         fun beforeBind(holder: Any?, position: Int)
 
-                                         
         fun afterBind(holder: Any?, position: Int, adapter: Any?)
     }
 
@@ -30,7 +22,6 @@ object BaseAdapterBindDispatcher {
 
     @Volatile private var hooked = false
 
-                                          
     fun add(module: MainModule, cl: ClassLoader, callback: Callback): Boolean {
         synchronized(lock) {
             if (!ensureInstalled(module, cl)) {
