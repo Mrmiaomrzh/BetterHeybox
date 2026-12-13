@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import com.better.heybox.hooks.AdFilterHook
+import com.better.heybox.hooks.ArchiveSaveHook
 import com.better.heybox.hooks.BottomTabHook
 import com.better.heybox.hooks.BottomTabUpdateHook
 import com.better.heybox.hooks.BrowserRedirectHook
@@ -312,6 +313,8 @@ class MainModule private constructor(private val param: PackageParam) {
             App.KEY_ME_HIDE_TASK, App.KEY_ME_HIDE_MINIPROGRAM, App.KEY_ME_HIDE_MALL,
             App.KEY_ME_HIDE_GAME_CARD, App.KEY_ME_HIDE_BIND,
             App.KEY_ME_HIDE_WISHLIST, App.KEY_ME_HIDE_STATS, App.KEY_ME_HIDE_HEAD)
+        registerHook("帖子存档", ArchiveSaveHook(this)::install, cl,
+            App.KEY_ARCHIVE_BUTTON, App.KEY_ARCHIVE_AUTO)
         registerHook("帖子详情精简", PostDetailCleanHook(this)::install, cl,
             App.KEY_POST_DETAIL_CLEAN, App.KEY_POST_DETAIL_TOPIC_NO_CLICK, App.KEY_POST_DETAIL_TOPIC_HIDE,
             App.KEY_POST_DETAIL_HIDE_IDS)
@@ -580,6 +583,11 @@ class MainModule private constructor(private val param: PackageParam) {
     }
 
     fun isEnabled(key: String, def: Boolean): Boolean = HeyboxPrefs.getBoolean(key, def)
+
+    fun archiveMaxBytes(): Long {
+        val mb = HeyboxPrefs.getString(App.KEY_ARCHIVE_MAX_MB, "500")?.toIntOrNull() ?: 500
+        return mb.coerceIn(50, 4096) * 1024L * 1024L
+    }
 
     fun getString(key: String, def: String?): String? = HeyboxPrefs.getString(key, def)
 

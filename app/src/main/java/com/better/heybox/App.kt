@@ -74,6 +74,9 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_ME_HIDE_WISHLIST = "me_hide_wishlist"
     const val KEY_ME_HIDE_STATS = "me_hide_stats"
     const val KEY_ME_HIDE_HEAD = "me_hide_head"
+    const val KEY_ARCHIVE_BUTTON = "archive_button"
+    const val KEY_ARCHIVE_AUTO = "archive_auto"
+    const val KEY_ARCHIVE_MAX_MB = "archive_max_mb"
     const val KEY_BLOCK_UPDATE = "block_update"
     const val KEY_SYSTEM_SHARE = "system_share"
     const val KEY_DAILY_TASK_ENABLED = "daily_task_enabled"
@@ -307,6 +310,8 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             KEY_ME_HIDE_WISHLIST to false,
             KEY_ME_HIDE_STATS to false,
             KEY_ME_HIDE_HEAD to false,
+            KEY_ARCHIVE_BUTTON to false,
+            KEY_ARCHIVE_AUTO to false,
             KEY_SYSTEM_SHARE to true,
             KEY_VIDEO_DOWNLOAD to true,
             KEY_VIDEO_TO_MP4 to true,

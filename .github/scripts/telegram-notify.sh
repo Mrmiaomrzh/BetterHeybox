@@ -219,7 +219,6 @@ if [ "$SILENT" -eq 1 ]; then
 fi
 
 if [ "$SEND_DOCUMENT" -eq 1 ]; then
-  # --form-string：caption 以 <b> 开头时不会被 curl 当成「从文件读取」
   document_args=(
     --form-string "chat_id=${CHAT_ID}"
     --form-string "caption=${TEXT}"

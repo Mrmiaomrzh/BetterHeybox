@@ -7,10 +7,17 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Bitmap
 import android.net.Uri
+import org.json.JSONObject
 import android.text.Editable
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.ImageSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,12 +29,19 @@ import android.widget.CheckBox
 import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
 import com.better.heybox.App
+import com.better.heybox.archive.ArchiveBlock
+import com.better.heybox.archive.ArchiveComment
+import com.better.heybox.archive.ArchiveFetcher
+import com.better.heybox.archive.ArchiveStore
+import com.better.heybox.archive.ArchivedPost
+import com.better.heybox.archive.XiaojunImport
 import com.better.heybox.BuildFlags
 import com.better.heybox.Checkpoint
 import com.better.heybox.ConfigBackup
@@ -46,6 +60,7 @@ import com.better.heybox.PreferenceReceiver
 import com.better.heybox.ThemeUtils
 import com.better.heybox.liquidglass.GlassSettingsSheet
 import com.better.heybox.liquidglass.LiquidGlassInstaller
+import com.better.heybox.util.EmojiTextRenderer
 
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -521,6 +536,10 @@ class SettingsEntryHook(private val module: MainModule) {
     }
 
     private var mCurrentPage: String? = null
+    private var archiveMetas: List<com.better.heybox.archive.ArchiveMeta> = emptyList()
+    private var archivePageRequest = 0
+    private var archivePageIndex = 0
+    private val archivePageSize = 40
 
     private fun showEmbeddedSettings(activity: Activity) {
         mCurrentPage = null
@@ -532,8 +551,28 @@ class SettingsEntryHook(private val module: MainModule) {
     }
 
     private fun showModulePage(activity: Activity, pageId: String) {
+        if (pageId == PAGE_ARCHIVE && mCurrentPage != PAGE_ARCHIVE) archivePageIndex = 0
         mCurrentPage = pageId
         resetSearchQuery()
+        val request = ++archivePageRequest
+        if (pageId == PAGE_ARCHIVE) {
+            val context = activity.applicationContext
+            val activityRef = WeakReference(activity)
+            Thread {
+                val items = try { ArchiveStore.list(context) } catch (t: Throwable) {
+                    module.logd(Log.WARN, MainModule.TAG, "读取存档列表失败: " + t)
+                    emptyList()
+                }
+                val target = activityRef.get() ?: return@Thread
+                target.runOnUiThread {
+                    if (request == archivePageRequest && mCurrentPage == PAGE_ARCHIVE && !target.isFinishing && !target.isDestroyed) {
+                        archiveMetas = items
+                        openEmbeddedPanel(target, pageTitle(pageId), buildArchiveGroups(target), Runnable { showEmbeddedSettings(target) })
+                    }
+                }
+            }.start()
+            return
+        }
         openEmbeddedPanel(
             activity, pageTitle(pageId), buildPageGroups(activity, pageId),
             Runnable { showEmbeddedSettings(activity) }
@@ -597,7 +636,8 @@ class SettingsEntryHook(private val module: MainModule) {
             all.add(SettingsGroup(roots[i].title, roots[i].items))
         }
         for (pageId in PAGE_IDS) {
-            for (group in buildPageGroups(activity, pageId)) {
+            val pageGroups = if (pageId == PAGE_ARCHIVE) buildArchiveGroups(activity, true) else buildPageGroups(activity, pageId)
+            for (group in pageGroups) {
                 all.add(
                     SettingsGroup(
                         pageTitle(pageId) + " · " + group.title,
@@ -666,6 +706,7 @@ class SettingsEntryHook(private val module: MainModule) {
                 box.addView(card)
             }
         }
+        applyEmojiSpans(box, activity)
         appendEmbeddedFooter(activity, box)
     }
 
@@ -1160,6 +1201,24 @@ class SettingsEntryHook(private val module: MainModule) {
 
                     Action.ISSUE_THANKS -> setRowClick(itemCls, item, View.OnClickListener { _ ->
                         showIssueThanksDialog(activity)
+                    })
+
+                    Action.ARCHIVE_OPEN -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        showArchiveViewer(activity, def.arg ?: "")
+                    })
+
+                    Action.ARCHIVE_PAGE -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        archivePageIndex = (def.arg?.toIntOrNull() ?: 0).coerceAtLeast(0)
+                        resetSearchQuery()
+                        openEmbeddedPanel(activity, pageTitle(PAGE_ARCHIVE), buildArchiveGroups(activity), Runnable { showEmbeddedSettings(activity) })
+                    })
+
+                    Action.ARCHIVE_MAX_MB -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        chooseArchiveMaxMb(activity)
+                    })
+
+                    Action.ARCHIVE_CLEAR_ALL -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        clearAllArchives(activity)
                     })
 
                     Action.WATCH_USERS -> setRowClick(itemCls, item, View.OnClickListener { _ ->
@@ -2692,6 +2751,547 @@ class SettingsEntryHook(private val module: MainModule) {
         return scroller
     }
 
+    private fun archiveMaxMb(): Int = (module.archiveMaxBytes() / (1024L * 1024L)).toInt()
+
+    private fun formatArchiveTime(ms: Long): String {
+        return try {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(ms))
+        } catch (t: Throwable) {
+            "未知时间"
+        }
+    }
+
+    private fun commentMeta(c: ArchiveComment): String {
+        val parts = ArrayList<String>(3)
+        parts.add("赞 " + c.up)
+        if (c.childNum > 0) parts.add("评论 " + c.childNum)
+        if (c.ip.isNotBlank()) parts.add(c.ip)
+        return " · " + parts.joinToString(" · ")
+    }
+
+    private fun archiveEmojiText(activity: Activity, text: String, sizeSp: Float): CharSequence {
+        if (!text.contains('[')) return text
+        val pieces = try {
+            EmojiTextRenderer.pieces(activity, text)
+        } catch (t: Throwable) {
+            return text
+        }
+        if (pieces.none { it is EmojiTextRenderer.Piece.Emoji }) return text
+        val px = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP, sizeSp * 1.15f, activity.resources.displayMetrics
+        ).toInt().coerceIn(12, 160)
+        val out = SpannableStringBuilder()
+        for (piece in pieces) {
+            when (piece) {
+                is EmojiTextRenderer.Piece.Text -> out.append(piece.text)
+                is EmojiTextRenderer.Piece.Emoji -> {
+                    val start = out.length
+                    out.append('\uFFFC')
+                    try {
+                        val scaled = Bitmap.createScaledBitmap(piece.bitmap, px, px, true)
+                        out.setSpan(
+                            ImageSpan(activity, scaled), start, start + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    } catch (t: Throwable) {
+                        out.append("  ")
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun applyEmojiSpans(view: View, activity: Activity) {
+        if (view is TextView) {
+            val raw = view.text?.toString() ?: return
+            if (!raw.contains("[cube_")) return
+            val oneSp = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, 1f, activity.resources.displayMetrics
+            )
+            val sizeSp = if (oneSp > 0f) view.textSize / oneSp else 14f
+            val rich = archiveEmojiText(activity, raw, sizeSp.coerceIn(9f, 34f))
+            if (rich !== raw) view.text = rich
+            return
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) applyEmojiSpans(view.getChildAt(i), activity)
+        }
+    }
+
+    private fun stripHtml(html: String): String {
+        return html.replace(Regex("<[^>]+>"), " ").replace("&nbsp;", " ").trim()
+    }
+
+    private fun cleanArchiveText(text: String): String {
+        if (!text.contains('<')) return text
+        return stripHtml(text).replace(Regex("\\s+"), " ").trim()
+    }
+
+    private fun looksLikeLocalPath(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 400) return false
+        if (t.startsWith("/storage/") || t.startsWith("/data/") || t.startsWith("file://")) return true
+        return (t.endsWith(".jpeg") || t.endsWith(".jpg") || t.endsWith(".png")) && !t.contains(" ")
+    }
+
+    private fun buildArchiveGroups(activity: Activity, forSearch: Boolean = false): List<SettingsGroup> {
+        val groups = ArrayList<SettingsGroup>()
+        val maxMb = archiveMaxMb()
+        groups.add(
+            SettingsGroup(
+                "保存", arrayOf(
+                    SwitchDef(
+                        "帖子页存档按钮",
+                        "帖子详情右下角显示「存档」",
+                        App.KEY_ARCHIVE_BUTTON, false, false
+                    ),
+                    SwitchDef(
+                        "打开帖子时自动存档",
+                        "进入帖子自动保存；评论以实际加载到的为准",
+                        App.KEY_ARCHIVE_AUTO, false, false
+                    ),
+
+                    SwitchDef(
+                        "缓存上限",
+                        "当前 " + maxMb + " MB，超出后从最旧开始清理",
+                        null, false, false, true, null, Action.ARCHIVE_MAX_MB
+                    ),
+                    SwitchDef(
+                        "清空全部存档",
+                        "删除所有本地帖子、评论与图片",
+                        null, false, false, true, null, Action.ARCHIVE_CLEAR_ALL
+                    )
+                )
+            )
+        )
+        val metas = archiveMetas
+        if (metas.isEmpty()) {
+            groups.add(
+                SettingsGroup(
+                    "已存档", arrayOf(
+                        SwitchDef("暂无存档", "打开帖子后点「存档」即可保存", null, false, false)
+                    )
+                )
+            )
+        } else {
+            val pageCount = (metas.size + archivePageSize - 1) / archivePageSize
+            val page = archivePageIndex.coerceIn(0, pageCount - 1)
+            val start = page * archivePageSize
+            val items = ArrayList<SwitchDef>()
+            if (!forSearch && page > 0) items.add(SwitchDef("上一页", "第 " + page + " 页", null, false, false, true, null, Action.ARCHIVE_PAGE, (page - 1).toString()))
+            val visible = if (forSearch) metas else metas.subList(start, minOf(start + archivePageSize, metas.size))
+            for (m in visible) {
+                items.add(SwitchDef(
+                    m.title.ifBlank { "帖子 " + m.linkId },
+                    m.author + " · " + formatArchiveTime(m.savedAt) + " · " + m.commentCount + " 条评论 · " + m.imageCount + " 图",
+                    null, false, false, true, null, Action.ARCHIVE_OPEN, m.linkId
+                ))
+            }
+            if (!forSearch && page + 1 < pageCount) items.add(SwitchDef("下一页", "第 " + (page + 2) + " 页", null, false, false, true, null, Action.ARCHIVE_PAGE, (page + 1).toString()))
+            val title = if (pageCount > 1) "已存档（" + metas.size + " · " + (page + 1) + "/" + pageCount + "）" else "已存档（" + metas.size + "）"
+            groups.add(SettingsGroup(title, items.toTypedArray()))
+        }
+        return groups
+    }
+
+    private fun showArchiveViewer(activity: Activity, linkId: String) {
+        if (linkId.isBlank()) return
+        val activityRef = WeakReference(activity)
+        val context = activity.applicationContext
+        Thread {
+            val post = try { ArchiveStore.load(context, linkId) } catch (t: Throwable) {
+                module.logd(Log.WARN, MainModule.TAG, "读取存档失败: " + t)
+                null
+            }
+            val target = activityRef.get() ?: return@Thread
+            target.runOnUiThread {
+                if (!target.isFinishing && !target.isDestroyed) showLoadedArchive(target, linkId, post)
+            }
+        }.start()
+    }
+
+    private fun showLoadedArchive(activity: Activity, linkId: String, post: ArchivedPost?) {
+        if (post == null) {
+            Toast.makeText(activity, "存档不存在", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = post.title.ifBlank { "帖子 " + post.linkId }
+        try {
+            val native = NativeDialogCall { spec ->
+                spec.buildAndShow(
+                    activity, title, buildArchiveView(activity, post),
+                    null, null, "关闭", DialogInterface.OnClickListener { d, _ -> d.dismiss() }
+                )
+            }
+            val fallback = Runnable {
+                try {
+                    AlertDialog.Builder(activity)
+                        .setTitle(title)
+                        .setView(buildArchiveView(activity, post))
+                        .setPositiveButton("关闭", null)
+                        .show()
+                } catch (t: Throwable) {
+                    module.logd(Log.WARN, MainModule.TAG, "展示存档失败: " + t)
+                }
+            }
+            withHeyboxDialog(activity, native, fallback)
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "展示存档失败: " + t)
+        }
+    }
+
+    private fun buildArchiveView(activity: Activity, post: ArchivedPost): View {
+        val primary = hostColor(activity, "color_text_primary_day_night", 0)
+        val secondary = hostColor(activity, "color_text_tertiary_day_night", 0xFF8A8A8A.toInt())
+        val box = LinearLayout(activity)
+        box.setOrientation(LinearLayout.VERTICAL)
+        val pad = module.dp(activity, 10f)
+        box.setPadding(pad, pad, pad, pad)
+
+        fun addText(text: String, sizeSp: Float, color: Int, topDp: Int) {
+            if (text.isBlank()) return
+            val tv = TextView(activity)
+            tv.setText(archiveEmojiText(activity, text, sizeSp))
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+            tv.setTextColor(color)
+            tv.setLineSpacing(module.dp(activity, 2f).toFloat(), 1f)
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(0, module.dp(activity, topDp.toFloat()), 0, 0)
+            tv.setLayoutParams(lp)
+            box.addView(tv)
+        }
+
+        val displayedImages = HashSet<String>()
+        val imagePool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val imageViews = ArrayList<Pair<ImageView, String>>()
+        fun addImage(url: String?) {
+            if (url == null || !displayedImages.add(url)) return
+            val path = post.localImages[url] ?: return
+            val iv = ImageView(activity)
+            iv.adjustViewBounds = true
+            iv.scaleType = ImageView.ScaleType.FIT_CENTER
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, module.dp(activity, 120f))
+            lp.setMargins(0, module.dp(activity, 6f), 0, 0)
+            iv.layoutParams = lp
+            box.addView(iv)
+            imageViews.add(iv to path)
+        }
+
+        addText(
+            post.author + " · " + formatArchiveTime(post.savedAt) + " · " + post.commentCount + " 条评论",
+            12f, secondary, 2
+        )
+        val installed = XiaojunImport.isInstalled(activity)
+        if (installed) {
+            box.addView(archiveButton(activity,
+                if (installed) "导出到小菌记录" else "导出到小菌记录（未安装）",
+                View.OnClickListener { doExportArchive(activity, post) }, 0f, 8f))
+        }
+        box.addView(archiveButton(activity, "导出为 Markdown",
+            View.OnClickListener { shareArchiveMarkdown(activity, post) }, 8f, 8f))
+        box.addView(archiveButton(activity, "跳转到原帖",
+            View.OnClickListener { openOriginalPost(activity, post.linkId) }, 8f, 8f))
+        if (post.blocks.isEmpty()) {
+            box.addView(archiveButton(activity, "重新抓取正文", View.OnClickListener {
+                Toast.makeText(activity, "正在抓取网页正文…", Toast.LENGTH_SHORT).show()
+                Thread {
+                    val ok = ArchiveFetcher.refetchWeb(activity.applicationContext, post.linkId) != null
+                    activity.runOnUiThread {
+                        Toast.makeText(activity, if (ok) "正文已更新" else "抓取失败，详见日志", Toast.LENGTH_SHORT).show()
+                        if (ok) showArchiveViewer(activity, post.linkId)
+                    }
+                }.start()
+            }, 0f, 8f))
+        }
+        if (post.blocks.isEmpty()) {
+            addText(post.rawText, 14f, primary, 8)
+        } else {
+            for (b in post.blocks) {
+                when (b.type) {
+                    "image" -> addImage(b.image ?: b.url)
+                    "html" -> addText(stripHtml(b.html ?: b.text ?: ""), 14f, primary, 6)
+                    else -> {
+                        val t = cleanArchiveText(b.text ?: stripHtml(b.html ?: ""))
+                        if (!looksLikeLocalPath(t)) addText(t, 14f, primary, 6)
+                    }
+                }
+            }
+        }
+        if (post.images.isNotEmpty()) {
+            addText("图片（" + post.localImages.size + "）", 13f, secondary, 10)
+            for (url in post.images) {
+                addImage(url)
+            }
+        }
+        if (post.comments.isNotEmpty()) {
+            addText("评论（" + post.comments.size + "）", 13f, secondary, 12)
+            var shown = 0
+            for (c in post.comments) {
+                if (shown >= 400) break
+                shown++
+                addText(c.author + commentMeta(c), 12f, secondary, 8)
+                addText(cleanArchiveText(c.text), 14f, primary, 2)
+                for (child in c.children) {
+                    if (shown >= 400) break
+                    shown++
+                    addText("└ " + child.author + commentMeta(child), 12f, secondary, 6)
+                    addText(cleanArchiveText(child.text), 14f, primary, 2)
+                }
+            }
+        }
+        val scroller = ScrollView(activity)
+        scroller.addView(box)
+        val pending = imageViews.toMutableList()
+        fun loadVisible() {
+            val visible = android.graphics.Rect()
+            if (!scroller.getGlobalVisibleRect(visible)) return
+            for ((view, path) in imageViews) {
+                if (view.drawable != null && !view.getGlobalVisibleRect(android.graphics.Rect())) {
+                    val height = view.height
+                    view.setImageDrawable(null)
+                    if (height > 0) view.layoutParams.height = height
+                    if (pending.none { it.first === view }) pending.add(view to path)
+                }
+            }
+            val iterator = pending.iterator()
+            while (iterator.hasNext()) {
+                val (view, path) = iterator.next()
+                if (!view.getGlobalVisibleRect(android.graphics.Rect())) continue
+                iterator.remove()
+                val width = scroller.width.coerceAtLeast(1)
+                imagePool.execute {
+                    try {
+                        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(path, options)
+                        var sample = 1
+                        while (options.outWidth / (sample * 2) >= width) sample *= 2
+                        val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+                        view.post { if (view.isAttachedToWindow && bmp != null) { view.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT; view.setImageBitmap(bmp); view.requestLayout() } }
+                    } catch (t: Throwable) { module.logd(Log.WARN, MainModule.TAG, "解码存档图片失败: " + t) }
+                }
+            }
+        }
+        scroller.viewTreeObserver.addOnScrollChangedListener { loadVisible() }
+        scroller.viewTreeObserver.addOnGlobalLayoutListener { loadVisible() }
+        scroller.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { v.post { loadVisible() } }
+            override fun onViewDetachedFromWindow(v: View) { imagePool.shutdownNow(); pending.clear() }
+        })
+        scroller.setLayoutParams(
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, module.dp(activity, 460f)
+            )
+        )
+        return scroller
+    }
+
+    private fun openOriginalPost(activity: Activity, linkId: String) {
+        if (linkId.isBlank()) {
+            Toast.makeText(activity, "缺少帖子 ID", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val params = JSONObject().put("link_id", linkId)
+            val payload = JSONObject()
+                .put("protocol_type", "openRouterPath")
+                .put("path", "/bbs/link")
+                .put("params", params)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("heybox://" + payload.toString()))
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            intent.setClassName(activity, "com.max.xiaoheihe.RouterActivity")
+            activity.startActivity(intent)
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "跳转原帖失败: " + t)
+            Toast.makeText(activity, "跳转失败，详见日志", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun archiveButton(
+        activity: Activity,
+        label: String,
+        onClick: View.OnClickListener,
+        leftMarginDp: Float,
+        topMarginDp: Float
+    ): TextView {
+        val button = TextView(activity)
+        button.text = label
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        button.setTextColor(0xFF000000.toInt())
+        button.gravity = Gravity.CENTER
+        button.setPadding(module.dp(activity, 12f), module.dp(activity, 8f),
+            module.dp(activity, 12f), module.dp(activity, 8f))
+        button.background = GradientDrawable().apply {
+            cornerRadius = module.dp(activity, 16f).toFloat()
+            setColor(0xFFFFFFFF.toInt())
+            setStroke(module.dp(activity, 1f), 0xFF000000.toInt())
+        }
+        val lp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        lp.setMargins(module.dp(activity, leftMarginDp), module.dp(activity, topMarginDp), 0, 0)
+        button.layoutParams = lp
+        button.setOnClickListener(onClick)
+        return button
+    }
+
+    private fun shareArchiveMarkdown(activity: Activity, post: ArchivedPost) {
+        val md = buildArchiveMarkdown(post)
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/markdown"
+                putExtra(Intent.EXTRA_SUBJECT, post.title)
+                putExtra(Intent.EXTRA_TEXT, md)
+            }
+            activity.startActivity(Intent.createChooser(send, "导出为 Markdown"))
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "分享 Markdown 失败: " + t)
+            Toast.makeText(activity, "分享失败，详见日志", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun buildArchiveMarkdown(post: ArchivedPost): String {
+        val sb = StringBuilder()
+        val url = if (post.linkId.isNotBlank()) originalPostUrl(post) else ""
+        sb.append("---\n")
+        sb.append("title: ").append(mdQuote(post.title.ifBlank { "帖子 " + post.linkId })).append("\n")
+        sb.append("platform: xiaoheihe\n")
+        sb.append("record_type: post\n")
+        sb.append("source_app: 小黑盒\n")
+        sb.append("author: ").append(mdQuote(post.author.ifBlank { "作者未知" })).append("\n")
+        if (post.authorId.isNotBlank()) sb.append("author_id: ").append(mdQuote(post.authorId)).append("\n")
+        if (url.isNotBlank()) sb.append("url: ").append(mdQuote(url)).append("\n")
+        if (post.createdAt > 0) sb.append("published_at: ").append(mdTime(post.createdAt * 1000L)).append("\n")
+        if (post.savedAt > 0) sb.append("captured_at: ").append(mdTime(post.savedAt)).append("\n")
+        if (post.linkId.isNotBlank()) sb.append("record_id: xiaoheihe_post_").append(post.linkId).append("\n")
+        sb.append("content_format: markdown\n")
+        sb.append("tags:\n  - index-record\n  - xiaoheihe\n  - post\n")
+        sb.append("---\n\n")
+        sb.append("# ").append(post.title.ifBlank { "帖子 " + post.linkId }).append("\n\n")
+        sb.append("> ").append(post.author).append(" · ").append(formatArchiveTime(post.savedAt))
+        sb.append(" · ").append(post.commentCount).append(" 条评论").append("\n\n")
+        for (b in post.blocks) {
+            when (b.type) {
+                "image" -> {
+                    val url = (b.image ?: b.url).orEmpty()
+                    if (url.startsWith("http")) sb.append("![](").append(url).append(")\n\n")
+                }
+                "html" -> {
+                    val text = cleanArchiveText(stripHtml(b.html ?: b.text ?: ""))
+                    if (text.isNotBlank()) sb.append(text).append("\n\n")
+                }
+                else -> {
+                    val text = cleanArchiveText(b.text ?: stripHtml(b.html ?: ""))
+                    if (text.isNotBlank() && !looksLikeLocalPath(text)) sb.append(text).append("\n\n")
+                }
+            }
+        }
+        if (post.blocks.isEmpty() && post.rawText.isNotBlank() && !post.rawText.trimStart().startsWith("{")) {
+            sb.append(post.rawText).append("\n\n")
+        }
+        if (post.comments.isNotEmpty()) {
+            sb.append("## 评论（").append(post.comments.size).append("）\n\n")
+            var shown = 0
+            for (c in post.comments) {
+                if (shown >= 400) break
+                shown++
+                sb.append("- **").append(c.author).append("**").append(commentMeta(c)).append(": ")
+                sb.append(cleanArchiveText(c.text)).append("\n")
+                for (child in c.children) {
+                    sb.append("  - **").append(child.author).append("**").append(commentMeta(child)).append(": ")
+                    sb.append(cleanArchiveText(child.text)).append("\n")
+                }
+            }
+            sb.append("\n")
+        }
+        if (url.isNotBlank()) sb.append("\n> 原文：<").append(url).append(">\n")
+        return sb.toString()
+    }
+
+    private fun mdQuote(value: String): String {
+        val needsQuote = value.isEmpty() || value.any { it == ':' || it == '#' || it == '"' || it == '\'' || it == '\n' || it == '\t' } ||
+            value.startsWith("-") || value.startsWith("?") || value.startsWith("!") || value.startsWith("&") || value.startsWith("*") || value.startsWith("[") || value.startsWith("{")
+        if (!needsQuote) return value
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\""
+    }
+
+    private fun mdTime(millis: Long): String {
+        return try {
+            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).format(java.util.Date(millis))
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
+    private fun originalPostUrl(post: ArchivedPost): String {
+        if (post.shareUrl.isNotBlank()) return post.shareUrl
+        return "https://www.xiaoheihe.cn/app/bbs/link/" + post.linkId
+    }
+
+    private fun doExportArchive(activity: Activity, post: ArchivedPost) {
+        if (!XiaojunImport.isInstalled(activity)) {
+            Toast.makeText(activity, "未安装「小菌记录」", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Toast.makeText(activity, "正在导出…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val ok = XiaojunImport.importPost(activity.applicationContext, post)
+            activity.runOnUiThread {
+                Toast.makeText(activity, if (ok) "已导出到小菌记录" else "导出失败，详见日志", Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
+    private fun chooseArchiveMaxMb(activity: Activity) {
+        val values = arrayOf("50", "100", "200", "500", "1024", "2048")
+        val labels = arrayOf("50 MB", "100 MB", "200 MB", "500 MB", "1 GB", "2 GB")
+        val cur = archiveMaxMb()
+        val found = values.indexOfFirst { it.toInt() == cur }
+        val checked = if (found < 0) 3 else found
+        showSingleChoiceFallback(activity, "缓存上限", labels, checked, OptionPick { index ->
+            try {
+                HeyboxPrefs.init(activity)
+                HeyboxPrefs.setString(App.KEY_ARCHIVE_MAX_MB, values[index])
+                LogRecorder.recordEvent("存档缓存上限已设为 " + labels[index])
+                Toast.makeText(activity, "缓存上限已设为 " + labels[index], Toast.LENGTH_SHORT).show()
+                Thread {
+                    ArchiveStore.cleanup(activity.applicationContext, module.archiveMaxBytes())
+                    activity.runOnUiThread { if (!activity.isFinishing && !activity.isDestroyed) showModulePage(activity, PAGE_ARCHIVE) }
+                }.start()
+            } catch (t: Throwable) {
+                module.logd(Log.WARN, MainModule.TAG, "保存缓存上限失败: " + t)
+            }
+        })
+    }
+
+    private fun clearAllArchives(activity: Activity) {
+        try {
+            AlertDialog.Builder(activity)
+                .setTitle("清空全部存档")
+                .setMessage("将删除所有本地帖子、评论与图片，无法恢复。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空") { _, _ ->
+                    Thread {
+                        try {
+                            ArchiveStore.cleanup(activity.applicationContext, 1L)
+                            activity.runOnUiThread {
+                                if (!activity.isFinishing && !activity.isDestroyed) {
+                                    Toast.makeText(activity, "已清空全部存档", Toast.LENGTH_SHORT).show()
+                                    showModulePage(activity, PAGE_ARCHIVE)
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            module.logd(Log.WARN, MainModule.TAG, "清空存档失败: " + t)
+                        }
+                    }.start()
+                }
+                .show()
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "清空存档弹框失败: " + t)
+        }
+    }
+
     private fun moduleVersionName(activity: Activity): String? {
         try {
             val info = module.getModuleApplicationInfo()
@@ -3681,6 +4281,7 @@ class SettingsEntryHook(private val module: MainModule) {
                                 cfg.windowText()
                     ),
                     entry(PAGE_TASK, "每日任务", "一键完成三个分享任务"),
+                    entry(PAGE_ARCHIVE, "帖子存档", "本地保存帖子、评论与图片"),
                     entry(PAGE_COMMON, "通用与备份", "通知权限、更新、日志、配置备份"),
                 )
             )
@@ -3777,6 +4378,9 @@ class SettingsEntryHook(private val module: MainModule) {
         }
         if (PAGE_WATCH == pageId) {
             return buildWatchV2Groups(activity)
+        }
+        if (PAGE_ARCHIVE == pageId) {
+            return buildArchiveGroups(activity)
         }
         if (PAGE_TASK == pageId) {
             addBase(groups, "每日任务")
@@ -4802,7 +5406,8 @@ class SettingsEntryHook(private val module: MainModule) {
         @JvmField internal val restart: Boolean,
         @JvmField internal val clickRow: Boolean,
         @JvmField internal val editKey: String?,
-        @JvmField internal val action: Action
+        @JvmField internal val action: Action,
+        @JvmField internal val arg: String? = null
     ) {
         internal constructor(title: String?, desc: String?, key: String?, def: Boolean, restart: Boolean) :
                 this(title, desc, key, def, restart, false, null, Action.NONE)
@@ -4841,7 +5446,8 @@ class SettingsEntryHook(private val module: MainModule) {
         MESSAGE_BADGE_ENTRIES, MESSAGE_FULL_HIDE_ENTRIES, MESSAGE_BADGE_DIAG,
         POST_DETAIL_HIDE_IDS, POST_DETAIL_DIAG, FAKE_USAGE_DIAG,
         SCREENSHOT_HIDE_CUSTOM, COMMENT_PANEL, TIME_FORMAT,
-        MY_TASK_RUN, MY_TASK_REFRESH, MY_TASK_VIEW, MY_TASK_CLEAR
+        MY_TASK_RUN, MY_TASK_REFRESH, MY_TASK_VIEW, MY_TASK_CLEAR,
+        ARCHIVE_OPEN, ARCHIVE_MAX_MB, ARCHIVE_CLEAR_ALL, ARCHIVE_PAGE
     }
 
     internal fun interface PickCallback {
@@ -5302,6 +5908,7 @@ class SettingsEntryHook(private val module: MainModule) {
         private const val PAGE_WATCH = "watch"
         private const val PAGE_TASK = "task"
         private const val PAGE_COMMON = "common"
+        private const val PAGE_ARCHIVE = "archive"
 
         private fun entry(pageId: String, title: String, desc: String): SwitchDef {
             return SwitchDef(title, desc, null, false, false, true, pageId, Action.OPEN_PAGE)
@@ -5325,6 +5932,9 @@ class SettingsEntryHook(private val module: MainModule) {
             }
             if (PAGE_COMMON == pageId) {
                 return "通用与备份"
+            }
+            if (PAGE_ARCHIVE == pageId) {
+                return "帖子存档"
             }
             return "BetterHeybox 设置"
         }
@@ -5431,7 +6041,7 @@ class SettingsEntryHook(private val module: MainModule) {
         }
 
         private val PAGE_IDS = arrayOf(
-            PAGE_ADS, PAGE_UI, PAGE_BROWSE, PAGE_WATCH, PAGE_TASK, PAGE_COMMON
+            PAGE_ADS, PAGE_UI, PAGE_BROWSE, PAGE_WATCH, PAGE_TASK, PAGE_COMMON, PAGE_ARCHIVE
         )
 
         private fun matchSearch(def: SwitchDef, lowerQuery: String): Boolean {
@@ -5505,6 +6115,7 @@ class SettingsEntryHook(private val module: MainModule) {
             CreditEntry("HeyBox-LiquidGlass", "液态玻璃底栏的移植来源", "https://github.com/sjtt2/HeyBox-LiquidGlass"),
             CreditEntry("ZXing Core", "二维码 / 一维码解析（Apache-2.0）", "https://github.com/zxing/zxing"),
             CreditEntry("Stack Blur", "磨砂底栏使用的快速模糊算法（MIT）", "https://github.com/kikoso/android-stackblur"),
+            CreditEntry("index_record", "「小菌记录」的接口协议与 Markdown 导出格式参考（GPL-3.0）", "https://github.com/zimya/index_record"),
             CreditEntry("LSPosed", "Xposed 框架基础（GPLv3）", "https://github.com/LSPosed/LSPosed"),
         )
 
