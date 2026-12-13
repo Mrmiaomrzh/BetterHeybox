@@ -1285,6 +1285,17 @@ class SettingsEntryHook(private val module: MainModule) {
                     ) {
                         GameLibraryCleanHook.refresh()
                     }
+                    if (App.KEY_ME_HIDE_TASK == def.key ||
+                        App.KEY_ME_HIDE_MINIPROGRAM == def.key ||
+                        App.KEY_ME_HIDE_MALL == def.key ||
+                        App.KEY_ME_HIDE_GAME_CARD == def.key ||
+                        App.KEY_ME_HIDE_BIND == def.key ||
+                        App.KEY_ME_HIDE_WISHLIST == def.key ||
+                        App.KEY_ME_HIDE_STATS == def.key ||
+                        App.KEY_ME_HIDE_HEAD == def.key
+                    ) {
+                        MePageCleanHook.refresh()
+                    }
                     if (App.KEY_HIDE_MSG_DOT == def.key ||
                         App.KEY_HIDE_MSG_BADGE == def.key
                     ) {
@@ -3657,7 +3668,7 @@ class SettingsEntryHook(private val module: MainModule) {
                     ),
                     entry(
                         PAGE_UI, "界面与外观",
-                        "底栏样式、导航隐藏、单列信息流"
+                        "底栏样式、导航隐藏、我的页精简、单列信息流"
                     ),
                     entry(
                         PAGE_BROWSE, "浏览与下载",
@@ -3727,6 +3738,7 @@ class SettingsEntryHook(private val module: MainModule) {
             groups.add(buildBottomBarStyleGroup(activity))
             groups.add(buildBottomTabGroup(activity))
             groups.add(buildMessageRedDotGroup())
+            groups.add(buildMePageGroup())
             groups.add(
                 SettingsGroup(
                     "时间显示", arrayOf(
@@ -5157,6 +5169,45 @@ class SettingsEntryHook(private val module: MainModule) {
                     SwitchDef(
                         "诊断：游戏库精简状态", "目标解析",
                         null, false, false, true, null, Action.GAME_LIB_DIAG
+                    ),
+                )
+            )
+        }
+
+        private fun buildMePageGroup(): SettingsGroup {
+            return SettingsGroup(
+                "我的页精简", arrayOf(
+                    SwitchDef(
+                        "隐藏「我的任务」", "快捷入口最左侧的任务入口",
+                        App.KEY_ME_HIDE_TASK, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏「小程序」", "快捷入口中间的小程序入口",
+                        App.KEY_ME_HIDE_MINIPROGRAM, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏「黑盒商城」", "快捷入口最右侧的商城入口",
+                        App.KEY_ME_HIDE_MALL, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏游戏平台卡", "平台切换与游戏封面横滑区",
+                        App.KEY_ME_HIDE_GAME_CARD, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏 Steam 绑定卡", "「Steam 账号」整块卡片",
+                        App.KEY_ME_HIDE_BIND, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏心愿单 / 我的评分", "列表切换、平台筛选与游戏列表",
+                        App.KEY_ME_HIDE_WISHLIST, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏头部统计", "关注、粉丝、收藏、历史浏览数字",
+                        App.KEY_ME_HIDE_STATS, false, false
+                    ),
+                    SwitchDef(
+                        "隐藏头部杂项", "等级、个人成就、个性签名与背景图",
+                        App.KEY_ME_HIDE_HEAD, false, false
                     ),
                 )
             )
