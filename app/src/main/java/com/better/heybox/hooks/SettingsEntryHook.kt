@@ -593,6 +593,9 @@ class SettingsEntryHook(private val module: MainModule) {
         if (roots.isNotEmpty()) {
             all.add(SettingsGroup("分类入口", roots[0].items))
         }
+        for (i in 1 until roots.size) {
+            all.add(SettingsGroup(roots[i].title, roots[i].items))
+        }
         for (pageId in PAGE_IDS) {
             for (group in buildPageGroups(activity, pageId)) {
                 all.add(
@@ -1026,7 +1029,15 @@ class SettingsEntryHook(private val module: MainModule) {
                     })
 
                     Action.GLASS_SHEET -> setRowClick(itemCls, item, View.OnClickListener { _ ->
-                        GlassSettingsSheet.show(activity)
+                        GlassSettingsSheet.show(activity, false)
+                    })
+
+                    Action.MIUIX_SHEET -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        GlassSettingsSheet.show(activity, true)
+                    })
+
+                    Action.CHOOSE_BOTTOM_BAR -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        showBottomBarStyleDialog(activity)
                     })
 
                     Action.POST_LEVEL -> setRowClick(itemCls, item, View.OnClickListener { _ ->
@@ -1137,6 +1148,18 @@ class SettingsEntryHook(private val module: MainModule) {
 
                     Action.ABOUT -> setRowClick(itemCls, item, View.OnClickListener { _ ->
                         showAboutDialog(activity)
+                    })
+
+                    Action.OPEN_COMPONENTS -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        showComponentsDialog(activity)
+                    })
+
+                    Action.CONTRIBUTORS -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        showContributorsDialog(activity)
+                    })
+
+                    Action.ISSUE_THANKS -> setRowClick(itemCls, item, View.OnClickListener { _ ->
+                        showIssueThanksDialog(activity)
                     })
 
                     Action.WATCH_USERS -> setRowClick(itemCls, item, View.OnClickListener { _ ->
@@ -1267,11 +1290,16 @@ class SettingsEntryHook(private val module: MainModule) {
                     ) {
                         MessageRedDotHook.refresh()
                     }
-                    if (App.KEY_LIQUID_GLASS == def.key) {
-                        LiquidGlassInstaller.applyGlassEnabled(activity)
+                    if (App.KEY_LIQUID_GLASS == def.key ||
+                        App.KEY_MIUIX_BOTTOM_BAR == def.key
+                    ) {
+                        if (isChecked) {
+                            LiquidGlassInstaller.applyGlassStyle(activity)
+                        } else {
+                            LiquidGlassInstaller.applyGlassEnabled(activity)
+                        }
                     }
                     if (App.KEY_GLASS_IMMERSIVE == def.key ||
-                        App.KEY_GLASS_ADAPTIVE == def.key ||
                         App.KEY_GLASS_FIT_TABS == def.key
                     ) {
                         LiquidGlassInstaller.refreshGlassWith(activity)
@@ -1344,6 +1372,10 @@ class SettingsEntryHook(private val module: MainModule) {
             }
         } else if (App.KEY_BROWSER_REDIRECT_KNOWN == key && checked) {
             setSwitchPref(activity, App.KEY_BROWSER_REDIRECT, true)
+        } else if (App.KEY_LIQUID_GLASS == key && checked) {
+            setSwitchPref(activity, App.KEY_MIUIX_BOTTOM_BAR, false)
+        } else if (App.KEY_MIUIX_BOTTOM_BAR == key && checked) {
+            setSwitchPref(activity, App.KEY_LIQUID_GLASS, false)
         }
     }
 
@@ -1570,6 +1602,11 @@ class SettingsEntryHook(private val module: MainModule) {
             module.logd(Log.WARN, MainModule.TAG, "保存液态玻璃实现选择失败: " + t)
             return
         }
+        if (GlassProvider.PROVIDER_HBMOD != value ||
+            LiquidGlassInstaller.isMiuixEnabled(activity)
+        ) {
+            LiquidGlassInstaller.applyGlassStyle(activity)
+        }
         try {
             val panelRef = mSettingsPanel
             val panel = panelRef?.get()
@@ -1579,6 +1616,64 @@ class SettingsEntryHook(private val module: MainModule) {
         } catch (ignored: Throwable) {
         }
         showRestartAppDialog(activity, activity.classLoader)
+    }
+
+    private fun selectedBottomBarStyle(activity: Activity): Int {
+        if (LiquidGlassInstaller.isMiuixEnabled(activity)) {
+            return 2
+        }
+        return if (LiquidGlassInstaller.isLiquidGlassEnabled(activity)) 1 else 0
+    }
+
+    private fun showBottomBarStyleDialog(activity: Activity) {
+        withHeyboxDialog(
+            activity,
+            NativeDialogCall { spec -> showBottomBarStyleDialogNative(activity, spec) },
+            Runnable { showBottomBarStyleDialogFallback(activity) }
+        )
+    }
+
+    @Throws(Exception::class)
+    private fun showBottomBarStyleDialogNative(
+        activity: Activity, spec: DexKitResolver.HeyboxDialogSpec
+    ) {
+        val checked = selectedBottomBarStyle(activity)
+        val list = buildOptionRowList(activity, BOTTOM_BAR_STYLE_LABELS, checked)
+        val dialog = spec.buildAndShow(
+            activity, "选择底栏样式", list, null, null,
+            "取消", DialogInterface.OnClickListener { d, _ -> d.dismiss() }
+        )
+        bindOptionRows(dialog, list, OptionPick { index ->
+            chooseBottomBarStyle(activity, index)
+        })
+        module.logd(Log.INFO, MainModule.TAG, "✔ 使用小黑盒原生弹窗选择底栏样式")
+    }
+
+    private fun showBottomBarStyleDialogFallback(activity: Activity) {
+        showSingleChoiceFallback(
+            activity, "选择底栏样式", BOTTOM_BAR_STYLE_LABELS,
+            selectedBottomBarStyle(activity),
+            OptionPick { index -> chooseBottomBarStyle(activity, index) }
+        )
+    }
+
+    private fun chooseBottomBarStyle(activity: Activity, option: Int) {
+        val selected = Math.max(0, Math.min(option, BOTTOM_BAR_STYLE_LABELS.size - 1))
+        val liquid = selected == 1
+        val miuix = selected == 2
+        setSwitchPref(activity, App.KEY_LIQUID_GLASS, liquid)
+        setSwitchPref(activity, App.KEY_MIUIX_BOTTOM_BAR, miuix)
+        LogRecorder.recordEvent("底栏样式已切换为: " + BOTTOM_BAR_STYLE_LABELS[selected])
+        if (liquid || miuix) {
+            LiquidGlassInstaller.applyGlassStyle(activity)
+        } else {
+            LiquidGlassInstaller.applyGlassEnabled(activity)
+        }
+        val panelRef = mSettingsPanel
+        val panel = panelRef?.get()
+        if (panel != null && panel.parent != null) {
+            showModulePage(activity, PAGE_UI)
+        }
     }
 
     private fun refreshEmbeddedPanel(activity: Activity) {
@@ -2424,7 +2519,9 @@ class SettingsEntryHook(private val module: MainModule) {
                 .setTitle("关于 BetterHeybox")
                 .setMessage(
                     "版本 " + moduleVersionName(activity) +
-                            "\nGitHub：" + DEFAULT_WEBVIEW_ENTRY_URL
+                            "\nGitHub：" + DEFAULT_WEBVIEW_ENTRY_URL +
+                            "\n官方 TG 群组：https://t.me/Betterheybox" +
+                            "\n聊天群：https://t.me/+ByaSHizb2EBjODhl"
                 )
                 .setPositiveButton("打开 GitHub 仓库", DialogInterface.OnClickListener { _, _ ->
                     openNativeWeb(activity, DEFAULT_WEBVIEW_ENTRY_URL)
@@ -2463,7 +2560,125 @@ class SettingsEntryHook(private val module: MainModule) {
         link.setTextColor(linkColor)
         box.addView(link)
         link.setOnClickListener { _ -> openNativeWeb(activity, DEFAULT_WEBVIEW_ENTRY_URL) }
+
+        val tgGroup = TextView(activity)
+        tgGroup.setText("官方 TG 群组    https://t.me/Betterheybox")
+        tgGroup.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        tgGroup.setTextColor(linkColor)
+        val tgGroupLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        tgGroupLp.setMargins(0, module.dp(activity, 6f), 0, 0)
+        tgGroup.setLayoutParams(tgGroupLp)
+        box.addView(tgGroup)
+        tgGroup.setOnClickListener { _ -> openNativeWeb(activity, "https://t.me/Betterheybox") }
+
+        val tgChat = TextView(activity)
+        tgChat.setText("聊天群    https://t.me/+ByaSHizb2EBjODhl")
+        tgChat.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        tgChat.setTextColor(linkColor)
+        val tgChatLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        tgChatLp.setMargins(0, module.dp(activity, 4f), 0, 0)
+        tgChat.setLayoutParams(tgChatLp)
+        box.addView(tgChat)
+        tgChat.setOnClickListener { _ -> openNativeWeb(activity, "https://t.me/+ByaSHizb2EBjODhl") }
+
+        val license = TextView(activity)
+        license.setText("GPLv3 · 与清枫（北京）科技有限公司无关联")
+        license.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        license.setTextColor(hostColor(activity, "color_text_tertiary_day_night", 0xFF8A8A8A.toInt()))
+        val licenseLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        licenseLp.setMargins(0, module.dp(activity, 8f), 0, 0)
+        license.setLayoutParams(licenseLp)
+        box.addView(license)
         return box
+    }
+
+    private fun showComponentsDialog(activity: Activity) {
+        showCreditsDialog(activity, "开源组件", COMPONENT_CREDITS)
+    }
+
+    private fun showContributorsDialog(activity: Activity) {
+        showCreditsDialog(activity, "贡献者", CONTRIBUTOR_CREDITS)
+    }
+
+    private fun showIssueThanksDialog(activity: Activity) {
+        showCreditsDialog(activity, "Issue 致谢", ISSUE_CREDITS)
+    }
+
+    private fun showCreditsDialog(activity: Activity, title: String, entries: List<CreditEntry>) {
+        try {
+            val native = NativeDialogCall { spec ->
+                spec.buildAndShow(
+                    activity, title, buildCreditsList(activity, entries),
+                    null, null, "关闭", DialogInterface.OnClickListener { d, _ -> d.dismiss() }
+                )
+            }
+            val fallback = Runnable {
+                try {
+                    AlertDialog.Builder(activity)
+                        .setTitle(title)
+                        .setView(buildCreditsList(activity, entries))
+                        .setPositiveButton("关闭", null)
+                        .show()
+                } catch (t: Throwable) {
+                    module.logd(Log.WARN, MainModule.TAG, "展示" + title + "失败: " + t)
+                }
+            }
+            withHeyboxDialog(activity, native, fallback)
+        } catch (t: Throwable) {
+            module.logd(Log.WARN, MainModule.TAG, "展示" + title + "失败: " + t)
+        }
+    }
+
+    private fun buildCreditsList(activity: Activity, entries: List<CreditEntry>): View {
+        val list = LinearLayout(activity)
+        list.setOrientation(LinearLayout.VERTICAL)
+        val pad = module.dp(activity, 10f)
+        list.setPadding(pad, pad, pad, pad)
+        val primary = hostColor(activity, "color_text_primary_day_night", 0)
+        val secondary = hostColor(activity, "color_text_tertiary_day_night", 0xFF8A8A8A.toInt())
+        val linkColor = hostColor(activity, "color_text_link_day_night", 0xFF3B78E7.toInt())
+        for (entry in entries) {
+            val row = LinearLayout(activity)
+            row.setOrientation(LinearLayout.VERTICAL)
+            val rowPad = module.dp(activity, 8f)
+            row.setPadding(rowPad, rowPad, rowPad, rowPad)
+            val title = TextView(activity)
+            title.setText(entry.title)
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            title.setTextColor(if (entry.url != null) linkColor else primary)
+            row.addView(title)
+            if (entry.desc.isNotEmpty()) {
+                val desc = TextView(activity)
+                desc.setText(entry.desc)
+                desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                desc.setTextColor(secondary)
+                val descLp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                descLp.setMargins(0, module.dp(activity, 2f), 0, 0)
+                desc.setLayoutParams(descLp)
+                row.addView(desc)
+            }
+            val url = entry.url
+            if (url != null) {
+                row.setOnClickListener { _ -> openNativeWeb(activity, url) }
+            }
+            list.addView(row)
+        }
+        val scroller = ScrollView(activity)
+        scroller.addView(list)
+        scroller.setLayoutParams(
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, module.dp(activity, 420f)
+            )
+        )
+        return scroller
     }
 
     private fun moduleVersionName(activity: Activity): String? {
@@ -2498,8 +2713,10 @@ class SettingsEntryHook(private val module: MainModule) {
 
     private fun resetLiquidGlassSettings(activity: Activity) {
         HeyboxPrefs.setBoolean(App.KEY_LIQUID_GLASS, true)
+        HeyboxPrefs.setBoolean(App.KEY_MIUIX_BOTTOM_BAR, false)
         HeyboxPrefs.setBoolean(App.KEY_GLASS_IMMERSIVE, true)
         module.onSettingChanged(App.KEY_LIQUID_GLASS)
+        module.onSettingChanged(App.KEY_MIUIX_BOTTOM_BAR)
         module.onSettingChanged(App.KEY_GLASS_IMMERSIVE)
         HeyboxPrefs.setBoolean(App.KEY_GLASS_ADAPTIVE, true)
         HeyboxPrefs.setString(App.KEY_GLASS_DARK_COLOR, "#000000")
@@ -3367,7 +3584,10 @@ class SettingsEntryHook(private val module: MainModule) {
         if (key == null || activity == null) {
             return
         }
-        if (App.KEY_LIQUID_GLASS != key && !key.startsWith("glass_")) {
+        if (App.KEY_LIQUID_GLASS != key &&
+            App.KEY_MIUIX_BOTTOM_BAR != key &&
+            !key.startsWith("glass_")
+        ) {
             return
         }
         try {
@@ -3437,7 +3657,7 @@ class SettingsEntryHook(private val module: MainModule) {
                     ),
                     entry(
                         PAGE_UI, "界面与外观",
-                        "液态玻璃、底栏隐藏、单列信息流"
+                        "底栏样式、导航隐藏、单列信息流"
                     ),
                     entry(
                         PAGE_BROWSE, "浏览与下载",
@@ -3450,7 +3670,7 @@ class SettingsEntryHook(private val module: MainModule) {
                                 cfg.windowText()
                     ),
                     entry(PAGE_TASK, "每日任务", "一键完成三个分享任务"),
-                    entry(PAGE_COMMON, "通用与备份", "通知权限、更新、日志、备份、关于"),
+                    entry(PAGE_COMMON, "通用与备份", "通知权限、更新、日志、配置备份"),
                 )
             )
         )
@@ -3458,6 +3678,32 @@ class SettingsEntryHook(private val module: MainModule) {
             SettingsGroup(
                 "评论交互", arrayOf(
                     SwitchDef("长按面板按钮管理", "排序、隐藏或恢复按钮", null, false, false, true, null, Action.COMMENT_PANEL),
+                )
+            )
+        )
+        groups.add(
+            SettingsGroup(
+                "关于", arrayOf(
+                    SwitchDef(
+                        "开源组件",
+                        "本模块使用的第三方项目、组件与开源许可证",
+                        null, false, false, true, null, Action.OPEN_COMPONENTS
+                    ),
+                    SwitchDef(
+                        "贡献者",
+                        "功能、移植与设计方面的贡献者",
+                        null, false, false, true, null, Action.CONTRIBUTORS
+                    ),
+                    SwitchDef(
+                        "Issue 致谢",
+                        "反馈问题与提出建议的 issue 作者",
+                        null, false, false, true, null, Action.ISSUE_THANKS
+                    ),
+                    SwitchDef(
+                        "关于 BetterHeybox",
+                        "版本 " + moduleVersionName(activity) + " · GitHub 仓库",
+                        null, false, false, true, null, Action.ABOUT
+                    ),
                 )
             )
         )
@@ -3478,10 +3724,7 @@ class SettingsEntryHook(private val module: MainModule) {
             return groups
         }
         if (PAGE_UI == pageId) {
-            val glass = buildGlassGroup(activity)
-            if (glass != null) {
-                groups.add(glass)
-            }
+            groups.add(buildBottomBarStyleGroup(activity))
             groups.add(buildBottomTabGroup(activity))
             groups.add(buildMessageRedDotGroup())
             groups.add(
@@ -3538,7 +3781,6 @@ class SettingsEntryHook(private val module: MainModule) {
             addRuntimeStatusRow(groups)
         }
         addBase(groups, "配置备份")
-        addBase(groups, "关于")
         return groups
     }
 
@@ -4436,12 +4678,21 @@ class SettingsEntryHook(private val module: MainModule) {
         groups.add(insertAt, group)
     }
 
-    private fun buildGlassGroup(activity: Activity): SettingsGroup? {
+    private fun buildBottomBarStyleGroup(activity: Activity): SettingsGroup {
+        val miuix = LiquidGlassInstaller.isMiuixEnabled(activity)
+        val liquid = LiquidGlassInstaller.isLiquidGlassEnabled(activity) && !miuix
         val switchable = GlassProvider.isHbmodInstalled(activity) ||
                 GlassProvider.prefersHbmod(module)
         val ownGlass = !GlassProvider.prefersHbmod(module)
         val rows = ArrayList<SwitchDef>()
-        if (switchable) {
+        val current = if (miuix) "MIUIX 磨砂" else if (liquid) "液态玻璃" else "小黑盒原版"
+        rows.add(
+            SwitchDef(
+                "底栏样式", "当前：" + current,
+                null, false, false, true, null, Action.CHOOSE_BOTTOM_BAR
+            )
+        )
+        if (liquid && switchable) {
             val label = GlassProvider.providerLabel(
                 module.getString(App.KEY_GLASS_PROVIDER, "")
             )
@@ -4452,10 +4703,31 @@ class SettingsEntryHook(private val module: MainModule) {
                 )
             )
         }
-        if (ownGlass) {
-            rows.add(SwitchDef("液态玻璃底栏", "底栏显示液态玻璃", App.KEY_LIQUID_GLASS, true, false))
+        if (miuix) {
+            rows.add(
+                SwitchDef(
+                    "MIUIX 样式说明",
+                    "磨砂模糊、整宽贴底；选中项仅改变图标和文字颜色",
+                    null, false, false, true, null, Action.MIUIX_SHEET
+                )
+            )
+            rows.add(SwitchDef("沉浸式手势区域", "底栏延伸至底部手势区域", App.KEY_GLASS_IMMERSIVE, true, false))
+            rows.add(
+                SwitchDef(
+                    "搜索并入底栏",
+                    "隐藏顶栏搜索按钮，在底栏右端显示搜索入口",
+                    App.KEY_GLASS_SEARCH_IN_BAR, false, false
+                )
+            )
+        } else if (liquid && ownGlass) {
             rows.add(SwitchDef("沉浸式小白条", "底栏延伸至手势区域", App.KEY_GLASS_IMMERSIVE, true, false))
-            rows.add(SwitchDef("自适应反色", "文字图标随背景反色", App.KEY_GLASS_ADAPTIVE, true, false))
+            rows.add(
+                SwitchDef(
+                    "搜索并入底栏",
+                    "隐藏顶栏 🔍，把搜索入口放到玻璃底栏右端",
+                    App.KEY_GLASS_SEARCH_IN_BAR, false, false
+                )
+            )
             rows.add(
                 SwitchDef(
                     "加长选中 Tab",
@@ -4465,23 +4737,14 @@ class SettingsEntryHook(private val module: MainModule) {
             )
             rows.add(
                 SwitchDef(
-                    "玻璃条宽度",
-                    "宽度模式 / 左右边距 / Tab 宽度，打开调节面板",
+                    "液态玻璃外观调节",
+                    "液态玻璃颜色、宽度与形态",
                     null, false, false, true, null, Action.GLASS_SHEET
                 )
             )
-            rows.add(SwitchDef("暗色模式底色", "例如 #000000", null, false, false, true, App.KEY_GLASS_DARK_COLOR))
-            rows.add(SwitchDef("暗色模式不透明度", "5-98 的百分比", null, false, false, true, App.KEY_GLASS_DARK_ALPHA))
-            rows.add(SwitchDef("亮色模式底色", "例如 #FFFFFF", null, false, false, true, App.KEY_GLASS_LIGHT_COLOR))
-            rows.add(SwitchDef("亮色模式不透明度", "5-98 的百分比", null, false, false, true, App.KEY_GLASS_LIGHT_ALPHA))
-            rows.add(SwitchDef("玻璃条高度", "0 自动，或 51-99 dp", null, false, false, true, App.KEY_GLASS_BAR_HEIGHT))
-            rows.add(SwitchDef("距屏幕底部", "0-40 dp", null, false, false, true, App.KEY_GLASS_BAR_OFFSET))
             rows.add(SwitchDef("恢复液态玻璃默认设置", "恢复默认外观与布局", null, false, false, true, null, Action.RESET_GLASS))
         }
-        if (rows.isEmpty()) {
-            return null
-        }
-        return SettingsGroup("液态玻璃", rows.toTypedArray())
+        return SettingsGroup("底栏外观", rows.toTypedArray())
     }
 
     private fun buildEntryCard(activity: Activity): View? {
@@ -4543,15 +4806,22 @@ class SettingsEntryHook(private val module: MainModule) {
         @JvmField internal val items: Array<SwitchDef>
     )
 
+    internal class CreditEntry(
+        @JvmField internal val title: String,
+        @JvmField internal val desc: String,
+        @JvmField internal val url: String?
+    )
+
     internal enum class Action {
         NONE, EDIT_LINK, CLEAR_DAILY, CHANNEL, EXPORT, IMPORT,
         EXPORT_LOG, CLEAR_LOG, VIEW_LOG, RUNTIME_STATUS, TARGET_STATUS, RELOAD_MODULE, OPEN_WEB, PICK_DIR, IMAGE_CACHE_DIR, RESET_GLASS,
-        CHOOSE_GLASS, GLASS_SHEET,
+        CHOOSE_GLASS, CHOOSE_BOTTOM_BAR, GLASS_SHEET, MIUIX_SHEET,
         TEST_CRASH,
         POST_LEVEL, POST_KEYWORDS, POST_TAGS, COMMENT_KEYWORDS, COMMENT_FILTER_DIAG, AI_PROVIDER, AI_PROMPT, AI_TEST,
         AI_MAX_TOKENS,
         POST_MIN_LIKE, POST_MIN_COMMENT, POST_MIN_FAVOUR,
         REDIRECT_FORCE, REDIRECT_BLOCK, REDIRECT_TARGET, WEB_LOG, ABOUT,
+        OPEN_COMPONENTS, CONTRIBUTORS, ISSUE_THANKS,
         WATCH_USERS, WATCH_KEYWORDS, WATCH_IMPORT_FOLLOW, WATCH_TEST_PUSH, WATCH_CHECK,
         WATCH_DEBUG_PUSH3, WATCH_V2, OPEN_PAGE,
         WATCH_TOPICS, WATCH_IMPORT_TOPICS, WATCH_WINDOW, WATCH_INTERVAL, WATCH_SUGGEST_KEYWORDS,
@@ -4844,14 +5114,6 @@ class SettingsEntryHook(private val module: MainModule) {
                 "配置备份", arrayOf(
                     SwitchDef("导出配置", null, null, false, false, true, null, Action.EXPORT),
                     SwitchDef("导入配置", null, null, false, false, true, null, Action.IMPORT),
-                )
-            ),
-            SettingsGroup(
-                "关于", arrayOf(
-                    SwitchDef(
-                        "关于 BetterHeybox", "版本与 GitHub 仓库",
-                        null, false, false, true, null, Action.ABOUT
-                    ),
                 )
             ),
         )
@@ -5178,6 +5440,67 @@ class SettingsEntryHook(private val module: MainModule) {
 
         private val DEFAULT_WEBVIEW_ENTRY_URL = "https://github.com/Mrmiaomrzh/BetterHeybox"
 
+        private val COMPONENT_CREDITS: List<CreditEntry> = listOf(
+            CreditEntry("YukiHook", "Hook 框架，负责模块入口与注入（Apache-2.0）", "https://github.com/HighCapable/YukiHookAPI"),
+            CreditEntry("KavaRef", "Kotlin 反射与类查找封装（Apache-2.0）", "https://github.com/HighCapable/KavaRef"),
+            CreditEntry("libxposed API", "现代 Xposed 模块接口（Apache-2.0）", "https://github.com/libxposed/api"),
+            CreditEntry("libxposed Service", "模块服务与运行时接口（Apache-2.0）", "https://github.com/libxposed/service"),
+            CreditEntry("DexKit", "宿主字节码特征分析与定位（Apache-2.0）", "https://github.com/LuckyPray/DexKit"),
+            CreditEntry("QWEA0 Liquid Glass", "液态玻璃渲染器（MIT）", "https://github.com/QWEA0/Liquid-Glass-Android"),
+            CreditEntry(
+                "AndroidLiquidGlassView", "AGSL shader 与 GPU 渲染路径（MIT）",
+                "https://github.com/QmDeve/AndroidLiquidGlassView"
+            ),
+            CreditEntry("HeyBox-LiquidGlass", "液态玻璃底栏的移植来源", "https://github.com/sjtt2/HeyBox-LiquidGlass"),
+            CreditEntry("ZXing Core", "二维码 / 一维码解析（Apache-2.0）", "https://github.com/zxing/zxing"),
+            CreditEntry("Stack Blur", "磨砂底栏使用的快速模糊算法（MIT）", "https://github.com/kikoso/android-stackblur"),
+            CreditEntry("LSPosed", "Xposed 框架基础（GPLv3）", "https://github.com/LSPosed/LSPosed"),
+        )
+
+        private val CONTRIBUTOR_CREDITS: List<CreditEntry> = listOf(
+            CreditEntry(
+                "Mrmiaomrzh",
+                "项目作者与维护者。",
+                "https://github.com/Mrmiaomrzh"
+            ),
+            CreditEntry(
+                "Memories-white",
+                "MIUIX 磨砂底栏（Java 分支 b7e6b18）；本仓库为其 Kotlin 化移植。",
+                "https://github.com/Memories-white"
+            ),
+            CreditEntry(
+                "258a",
+                "复用小黑盒原生 UI 的嵌入式设置入口与面板（PR #2）。",
+                "https://github.com/258a"
+            ),
+            CreditEntry(
+                "来自 BetterHeybox Chat 的 光遇 ",
+                "自定义时间显示dex提供。",
+                "https://t.me/+ByaSHizb2EBjODhl"
+            ),
+        )
+
+        private val ISSUE_CREDITS: List<CreditEntry> = listOf(
+            CreditEntry("kapibala4949", "#70、#69、#66、#64、#57、#56、#55、#54、#53、#52、#49、#48、#47、#42、#40、#38、#35、#33（18 条）", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Akapibala4949"),
+            CreditEntry("CoconutOvO", "#34、#28、#23、#22、#15（5 条）", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3ACoconutOvO"),
+            CreditEntry("Tom-4545a", "#41、#37", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3ATom-4545a"),
+            CreditEntry("KingProphild", "#20、#12", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3AKingProphild"),
+            CreditEntry("xyty84", "#19、#14", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Axyty84"),
+            CreditEntry("2315506431", "#11、#9", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3A2315506431"),
+            CreditEntry("vertias6", "#6、#5", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Avertias6"),
+            CreditEntry("kuilei0926", "#4、#3", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Akuilei0926"),
+            CreditEntry("UltraURS", "#58", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3AUltraURS"),
+            CreditEntry("RMIOO1", "#51", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3ARMIOO1"),
+            CreditEntry("HopStar530", "#46", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3AHopStar530"),
+            CreditEntry("BX-NL", "#43", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3ABX-NL"),
+            CreditEntry("weimak3r", "#39", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Aweimak3r"),
+            CreditEntry("nothingshiru", "#36", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Anothingshiru"),
+            CreditEntry("YGrious", "#26", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3AYGrious"),
+            CreditEntry("HONG-QPeng", "#21", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3AHONG-QPeng"),
+            CreditEntry("XianYeI", "#8", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3AXianYeI"),
+            CreditEntry("rico-chen", "#7", "https://github.com/Mrmiaomrzh/BetterHeybox/issues?q=author%3Arico-chen"),
+        )
+
         private val SHARE_CHANNELS = arrayOf("QQ", "WECHAT", "WEIBO")
         private val SHARE_CHANNEL_LABELS = arrayOf("QQ / QQ空间", "微信 / 朋友圈", "微博")
 
@@ -5186,6 +5509,10 @@ class SettingsEntryHook(private val module: MainModule) {
         )
         private val GLASS_PROVIDER_LABELS = arrayOf(
             "BetterHeybox（模块自带）", "小黑盒液态玻璃模块"
+        )
+
+        private val BOTTOM_BAR_STYLE_LABELS = arrayOf(
+            "小黑盒原版", "液态玻璃", "MIUIX 磨砂"
         )
 
         private val POST_LEVEL_VALUES = arrayOf(

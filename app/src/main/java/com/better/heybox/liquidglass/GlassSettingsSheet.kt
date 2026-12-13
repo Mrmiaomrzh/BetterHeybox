@@ -42,6 +42,11 @@ object GlassSettingsSheet {
 
     @JvmStatic
     fun show(activity: Activity) {
+        show(activity, LiquidGlassInstaller.isMiuixEnabled(activity))
+    }
+
+    @JvmStatic
+    fun show(activity: Activity, miuix: Boolean) {
         try {
             val existing = activity.window.decorView.findViewWithTag<View>(SHEET_TAG)
             if (existing != null) {
@@ -77,7 +82,7 @@ object GlassSettingsSheet {
             panel.setPadding(0, (14f * density).toInt(), 0, (12f * density).toInt())
 
             val title = TextView(activity)
-            title.text = "液态玻璃底栏"
+            title.text = if (miuix) "MIUIX 底栏外观" else "液态玻璃底栏外观"
             title.setTextColor(textPrimary)
             title.textSize = 17f
             title.setTypeface(null, Typeface.BOLD)
@@ -116,25 +121,34 @@ object GlassSettingsSheet {
                 )
             )
 
-            content.addView(sectionLabel(activity, "开关", textSecondary, density))
-            content.addView(
-                buildSwitchCard(
-                    activity, textPrimary, textSecondary, accent, divider, cardBg, density
+            if (miuix) {
+                content.addView(sectionLabel(activity, "当前样式", textSecondary, density))
+                content.addView(
+                    buildMiuixOverviewCard(
+                        activity, textPrimary, textSecondary, accent, divider, cardBg, density
+                    )
                 )
-            )
-            content.addView(sectionLabel(activity, "外观", textSecondary, density))
-            content.addView(
-                buildLookCard(
-                    activity, textPrimary, textSecondary, accent, divider, cardBg, density
+            } else {
+                content.addView(sectionLabel(activity, "开关", textSecondary, density))
+                content.addView(
+                    buildSwitchCard(
+                        activity, textPrimary, textSecondary, accent, divider, cardBg, density
+                    )
                 )
-            )
-            content.addView(sectionLabel(activity, "布局", textSecondary, density))
-            content.addView(
-                buildLayoutCard(
-                    activity, textPrimary, textSecondary, accent, divider, cardBg, density
+                content.addView(sectionLabel(activity, "外观", textSecondary, density))
+                content.addView(
+                    buildLookCard(
+                        activity, textPrimary, textSecondary, accent, divider, cardBg, density
+                    )
                 )
-            )
-            content.addView(buildResetCard(activity, cardBg, density))
+                content.addView(sectionLabel(activity, "布局", textSecondary, density))
+                content.addView(
+                    buildLayoutCard(
+                        activity, textPrimary, textSecondary, accent, divider, cardBg, density
+                    )
+                )
+                content.addView(buildResetCard(activity, cardBg, density))
+            }
 
             panel.addView(
                 scroller,
@@ -176,6 +190,85 @@ object GlassSettingsSheet {
         }
     }
 
+    private fun buildMiuixOverviewCard(
+        activity: Activity, textPrimary: Int, textSecondary: Int,
+        accent: Int, divider: Int, cardBg: Int, density: Float
+    ): LinearLayout {
+        val overview = card(activity, cardBg, density)
+        overview.addView(
+            infoRow(
+                activity, "磨砂模糊",
+                "低分辨率实时模糊与主题表面色混合，兼顾质感和流畅度",
+                "已启用", textPrimary, textSecondary, accent, density
+            )
+        )
+        overview.addView(divider(activity, divider, density))
+        overview.addView(
+            infoRow(
+                activity, "贴底导航",
+                "整宽、非悬浮，并自动避让系统手势区域",
+                "固定", textPrimary, textSecondary, accent, density
+            )
+        )
+        overview.addView(divider(activity, divider, density))
+        overview.addView(
+            infoRow(
+                activity, "选中状态",
+                "不显示水滴或胶囊遮罩，仅改变图标与文字颜色",
+                "强调色", textPrimary, textSecondary, accent, density
+            )
+        )
+        return overview
+    }
+
+    private fun infoRow(
+        activity: Activity, titleText: String, desc: String, valueText: String,
+        textPrimary: Int, textSecondary: Int, accent: Int, density: Float
+    ): LinearLayout {
+        val row = LinearLayout(activity)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(0, (14f * density).toInt(), 0, (14f * density).toInt())
+
+        val text = LinearLayout(activity)
+        text.orientation = LinearLayout.VERTICAL
+        val title = TextView(activity)
+        title.text = titleText
+        title.setTextColor(textPrimary)
+        title.textSize = 15f
+        text.addView(title)
+        val subtitle = TextView(activity)
+        subtitle.text = desc
+        subtitle.setTextColor(textSecondary)
+        subtitle.textSize = 12f
+        subtitle.setPadding(0, (2f * density).toInt(), 0, 0)
+        text.addView(subtitle)
+        row.addView(
+            text,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val value = TextView(activity)
+        value.text = valueText
+        value.setTextColor(accent)
+        value.textSize = 12f
+        value.gravity = Gravity.CENTER
+        val chip = GradientDrawable()
+        chip.setColor((accent and 0x00FFFFFF) or 0x18000000)
+        chip.cornerRadius = 12f * density
+        value.background = chip
+        value.setPadding(
+            (9f * density).toInt(), (4f * density).toInt(),
+            (9f * density).toInt(), (4f * density).toInt()
+        )
+        val valueLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        valueLp.leftMargin = (12f * density).toInt()
+        row.addView(value, valueLp)
+        return row
+    }
+
     private fun buildSwitchCard(
         activity: Activity, textPrimary: Int, textSecondary: Int,
         accent: Int, divider: Int, cardBg: Int, density: Float
@@ -201,18 +294,6 @@ object GlassSettingsSheet {
                 GlassConfig.immersiveGestureNavigation = isChecked
                 GlassConfig.save(activity)
                 LiquidGlassInstaller.refreshGlassWith(activity)
-            }
-        )
-        switchCard.addView(divider(activity, divider, density))
-        switchCard.addView(
-            switchRow(
-                activity, "跟随应用深浅色",
-                "底栏文字与玻璃随小黑盒深浅色模式切换；关闭后按背景亮度反色",
-                GlassConfig.adaptiveChrome, textPrimary, textSecondary, accent, density
-            ) { _, isChecked ->
-                GlassConfig.adaptiveChrome = isChecked
-                GlassConfig.save(activity)
-                LiquidGlassInstaller.refreshGlass()
             }
         )
         switchCard.addView(divider(activity, divider, density))

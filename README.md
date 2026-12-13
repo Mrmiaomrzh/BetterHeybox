@@ -37,11 +37,12 @@
 | 分类 | 包含设置 |
 | --- | --- |
 | 广告与内容过滤 | 广告过滤、发帖过滤、评论过滤、搜索 / 游戏库页面精简、分享净化 |
-| 界面与外观 | 液态玻璃底栏、底部导航栏隐藏、消息红点、实验性功能 |
+| 界面与外观 | 底栏样式（原版 / 液态玻璃 / MIUIX）、底部导航栏隐藏、消息红点、实验性功能 |
 | 浏览与下载 | 解除复制、评论交互、图片缓存、截图、分享卡美化、表情包导出、网页、视频下载 |
 | 动态推送 | 关注对象 / 话题 / 关键词、抓取范围、提醒方式、第三方推送、测试与调试 |
 | 每日任务 | 自动完成分享任务、限时任务 |
-| 通用与备份 | 通知权限、屏蔽更新、日志、配置备份、关于 |
+| 通用与备份 | 通知权限、屏蔽更新、日志、配置备份 |
+| 关于 | 版本与仓库、开源组件、贡献者、Issue 致谢 |
 
 ### 广告过滤
 
@@ -98,6 +99,7 @@
 | 功能 | 说明 |
 |------|------|
 | 液态玻璃底栏 | 实时折射 / 色散玻璃底栏，水滴选中动画、沉浸式小白条；底栏玻璃与文字默认跟随小黑盒深浅色模式，也可改为按背景亮度反色；长按首页标题栏右上角图标或设置页「通用设置」行打开调节面板（深浅色跟随 / 底色 / 不透明度 / 高度 / 距底偏移 / 宽度 / Tab 宽度 / 形态）；Android 12 及以下回退毛玻璃 |
+| 底栏样式 | 原版 / 液态玻璃 / MIUIX 磨砂|
 | 液态玻璃提供方 | 与独立的「小黑盒液态玻璃」模块共存时可选由谁提供，避免两条玻璃叠加 |
 | 底部导航栏隐藏 | 隐藏底栏 tab 项（需重启小黑盒）；剩余 tab 自动等分，选中项被隐藏时自动切换 |
 | 屏蔽双列信息流 | 实验性；在符合版本条件的宿主中尝试恢复单列 |
@@ -346,6 +348,29 @@ app/src/main/
 - [HeyBox-LiquidGlass](https://github.com/sjtt2/HeyBox-LiquidGlass) — 液态玻璃底栏移植来源
 - [QEA0-Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android) — MIT，液态玻璃渲染器
 - [AndroidLiquidGlassView](https://github.com/QmDeve/AndroidLiquidGlassView) — MIT，QmDeve，AGSL shader 与 GPU 渲染路径
+- [KavaRef](https://github.com/HighCapable/KavaRef) — Apache-2.0，Kotlin 反射与类查找封装
+- [libxposed service](https://github.com/libxposed/service) — Apache-2.0，模块服务与运行时接口
+- [ZXing](https://github.com/zxing/zxing) — Apache-2.0，二维码 / 一维码解析
+- [Stack Blur](https://github.com/kikoso/android-stackblur) — MIT，磨砂底栏使用的快速模糊算法
+
+### 贡献者
+
+感谢为本项目贡献代码、移植与设计的朋友：
+
+| 贡献者 | 贡献 |
+| --- | --- |
+| [@Mrmiaomrzh](https://github.com/Mrmiaomrzh) | 项目作者与维护者 |
+| [@Memories-white](https://github.com/Memories-white) | **MIUIX 磨砂底栏**（Java 分支 `b7e6b18`）；本仓库为其 Kotlin 化移植版本 |
+| [@258a](https://github.com/258a) | 复用小黑盒原生 UI 的嵌入式设置入口与面板（PR #2） |
+| 来自 BetterHeybox Chat 的 光遇 | 自定义时间显示 |
+
+### Issue 致谢
+
+感谢以下用户通过 issue 反馈问题、提出建议（按反馈数量排序）：
+
+`kapibala4949`、`CoconutOvO`、`Tom-4545a`、`KingProphild`、`xyty84`、`2315506431`、
+`vertias6`、`kuilei0926`、`UltraURS`、`RMIOO1`、`HopStar530`、`BX-NL`、
+`weimak3r`、`nothingshiru`、`YGrious`、`HONG-QPeng`、`XianYeI`、`rico-chen`。
 
 ## 灵感来源
 

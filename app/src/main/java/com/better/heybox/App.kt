@@ -154,6 +154,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_GLASS_SEARCH_IN_BAR = "glass_search_in_bar"
 
     const val KEY_GLASS_PROVIDER = "glass_provider"
+    const val KEY_MIUIX_BOTTOM_BAR = "miuix_bottom_bar"
     const val KEY_SINGLE_COLUMN_FEED = "single_column_feed"
     const val KEY_POST_MIN_LEVEL = "post_min_level"
     const val KEY_POST_MIN_LIKE = "post_min_like"
@@ -335,6 +336,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             KEY_GLASS_ADAPTIVE to true,
             KEY_GLASS_FIT_TABS to false,
             KEY_GLASS_SEARCH_IN_BAR to false,
+            KEY_MIUIX_BOTTOM_BAR to false,
             KEY_SINGLE_COLUMN_FEED to false,
             KEY_POST_AI_ENABLED to false,
             KEY_POST_NO_LEVEL to false,

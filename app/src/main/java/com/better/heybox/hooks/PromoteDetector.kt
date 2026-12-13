@@ -30,7 +30,11 @@ class PromoteDetector private constructor() {
         private const val CONTENT_TYPE_PREFIX = "CONTENT_TYPE_"
 
         private val PROMOTE_USERS: Set<String> = Collections.unmodifiableSet(
-            HashSet(listOf("小黑盒推广", "商城看板娘"))
+            HashSet(listOf("小黑盒推广", "商城看板娘", "小黑盒PC", "小黑盒 PC"))
+        )
+
+        private val LINK_GETTERS = arrayOf(
+            "getLinkContent", "getLink", "getLink_content", "getLinkObj"
         )
 
         private val FALLBACK_CONTENT_TYPES: Set<String> = Collections.unmodifiableSet(
@@ -54,40 +58,66 @@ class PromoteDetector private constructor() {
             return matchReason(item) != null
         }
 
-        @JvmStatic
-        fun matchReason(item: Any?): String? {
-            if (item == null) {
-                return null
-            }
-            val reportOwner = adReportOwner(item)
-            if (reportOwner != null) {
-                return reportOwner + " 非空（投放上报数据）"
-            }
-            if (isInstanceNamed(item.javaClass, AD_FLOW_MODEL)) {
-                return "首页流广告卡 AdFeedsFlowItemModel"
-            }
-            val type = contentType(item)
-            if (type != null) {
-                if (contentTypes().contains(type)) {
-                    return "content_type=$type 属于宿主广告常量表"
-                }
-                if (HeyboxTargets.invokeBoolean(TARGET_BBS_PRED_PROMOTE, type)) {
-                    return "content_type=$type 命中宿主判据 w()（社区推广）"
-                }
-                if (HeyboxTargets.invokeBoolean(TARGET_BBS_PRED_AD, type)) {
-                    return "content_type=$type 命中宿主判据 z()（广告位）"
-                }
-            }
-            val label = readGetter(item, "getLabel")
-            if (label != null && "advertise".equals("$label")) {
-                return "label=advertise"
-            }
-            val name = username(item)
-            if (name != null && PROMOTE_USERS.contains(name)) {
-                return "推广号作者 $name"
-            }
+    @JvmStatic
+    fun matchReason(item: Any?): String? {
+        return matchReason(item, 0)
+    }
+
+    private fun matchReason(item: Any?, depth: Int): String? {
+        if (item == null) {
             return null
         }
+        val reportOwner = adReportOwner(item)
+        if (reportOwner != null) {
+            return reportOwner + " 非空（投放上报数据）"
+        }
+        if (isInstanceNamed(item.javaClass, AD_FLOW_MODEL)) {
+            return "首页流广告卡 AdFeedsFlowItemModel"
+        }
+        val type = contentType(item)
+        if (type != null) {
+            if (contentTypes().contains(type)) {
+                return "content_type=$type 属于宿主广告常量表"
+            }
+            if (HeyboxTargets.invokeBoolean(TARGET_BBS_PRED_PROMOTE, type)) {
+                return "content_type=$type 命中宿主判据 w()（社区推广）"
+            }
+            if (HeyboxTargets.invokeBoolean(TARGET_BBS_PRED_AD, type)) {
+                return "content_type=$type 命中宿主判据 z()（广告位）"
+            }
+        }
+        val label = readGetter(item, "getLabel")
+        if (label != null && isAdLabel("$label")) {
+            return "label=$label"
+        }
+        val name = username(item)
+        if (name != null && PROMOTE_USERS.contains(name)) {
+            return "推广号作者 $name"
+        }
+        if (depth == 0) {
+            for (getter in LINK_GETTERS) {
+                val link = readGetter(item, getter) ?: continue
+                if (link === item) {
+                    continue
+                }
+                val nested = matchReason(link, depth + 1)
+                if (nested != null) {
+                    return nested
+                }
+            }
+        }
+        return null
+    }
+
+    @JvmStatic
+    fun isAdLabel(label: String?): Boolean {
+        if (label == null) {
+            return false
+        }
+        val text = label.trim().lowercase()
+        return text == "advertise" || text == "advertisement" ||
+                text == "ad" || text == "推广" || text == "广告"
+    }
 
         @JvmStatic
         fun hasAdReport(item: Any?): Boolean {

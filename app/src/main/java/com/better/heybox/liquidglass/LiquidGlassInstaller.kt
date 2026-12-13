@@ -37,6 +37,7 @@ import android.widget.TextView
 import com.better.heybox.App
 import com.better.heybox.GlassProvider
 import com.better.heybox.HeyboxPrefs
+import com.better.heybox.ThemeUtils
 import com.better.heybox.hooks.BottomTabHook
 import com.example.liquidglass.GlassMaterial
 import com.example.liquidglass.LiquidGlassTabBar
@@ -45,7 +46,6 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicReference
 
 object LiquidGlassInstaller {
 
@@ -58,12 +58,48 @@ object LiquidGlassInstaller {
 
     @JvmStatic
     fun isGlassEnabled(activity: Activity): Boolean {
+        return isLiquidGlassEnabled(activity) || isMiuixEnabled(activity)
+    }
+
+    @JvmStatic
+    fun isLiquidGlassEnabled(context: Context): Boolean {
         try {
-            HeyboxPrefs.init(activity)
+            HeyboxPrefs.init(context)
             return HeyboxPrefs.getBoolean(
                 App.KEY_LIQUID_GLASS, true)
         } catch (t: Throwable) {
             return true
+        }
+    }
+
+    @JvmStatic
+    fun isMiuixEnabled(context: Context): Boolean {
+        try {
+            HeyboxPrefs.init(context)
+            return HeyboxPrefs.getBoolean(
+                App.KEY_MIUIX_BOTTOM_BAR, false)
+        } catch (t: Throwable) {
+            return false
+        }
+    }
+
+    private fun prefersExternalLiquidGlass(context: Context): Boolean {
+        return !isMiuixEnabled(context)
+                && GlassProvider.prefersHbmod(context)
+    }
+
+    @JvmStatic
+    fun applyGlassStyle(activity: Activity) {
+        try {
+            val main = mainActivity() ?: activity
+            GlassConfig.load(main)
+            if (!isGlassEnabled(main) || prefersExternalLiquidGlass(main)) {
+                return
+            }
+            uninstallGlass(main)
+            scheduleInstall(main)
+        } catch (t: Throwable) {
+            LiquidGlassLog.logErr("apply glass style failed", t)
         }
     }
 
@@ -108,7 +144,7 @@ object LiquidGlassInstaller {
     @JvmStatic
     fun applyGlassEnabled(activity: Activity) {
         try {
-            if (GlassProvider.prefersHbmod(activity)) {
+            if (prefersExternalLiquidGlass(activity)) {
                 return
             }
             val main = mainActivity()
@@ -130,7 +166,7 @@ object LiquidGlassInstaller {
     @JvmStatic
     fun scheduleInstall(activity: Activity) {
         sMainRef = WeakReference(activity)
-        if (GlassProvider.prefersHbmod(activity)) {
+        if (prefersExternalLiquidGlass(activity)) {
             return
         }
         val decor = activity.getWindow().getDecorView()
@@ -476,8 +512,11 @@ object LiquidGlassInstaller {
         val origBarPadBottom = bar.getPaddingBottom()
         sNavPad = navPad
         sInstallPadBottom = origBarPadBottom + navPad
-
+        val miuixDocked = isMiuixEnabled(activity)
         val host = LiquidGlassHostLayout(ctx, root, bar)
+        if (miuixDocked) {
+            host.setId(View.generateViewId())
+        }
 
         root.removeView(bar)
         if (tips != null && tips.getParent() === root) {
@@ -532,7 +571,8 @@ object LiquidGlassInstaller {
 
         if (content != null && content.getParent() === root) {
             val clp = content.getLayoutParams() as RelativeLayout.LayoutParams
-            clp.getRules()[RelativeLayout.ABOVE] = 0
+            clp.getRules()[RelativeLayout.ABOVE] =
+                if (miuixDocked) host.getId() else 0
             content.setLayoutParams(clp)
         }
 
@@ -690,7 +730,9 @@ object LiquidGlassInstaller {
             sRadioBarRef = WeakReference(bar)
             sContentViewRef = WeakReference(content)
             sCenterRefStatic = null
-            val tabBar = ThemeAwareGlassTabBar(activity)
+            val tabBar: LiquidGlassTabBar =
+                if (isMiuixEnabled(activity)) MiuixGlassTabBar(activity)
+                else ThemeAwareGlassTabBar(activity)
             sTabBarRef = WeakReference(tabBar)
             resetWidthAnimState()
             sBuildSig = ""
@@ -713,7 +755,12 @@ object LiquidGlassInstaller {
                     "tabbar: no radio buttons found")
                 return
             }
-            applyQwea0Params(tabBar, content, density, false)
+            if (tabBar is MiuixGlassTabBar) {
+                tabBar.setPadding(tabBar.getPaddingLeft(), tabBar.getPaddingTop(),
+                    tabBar.getPaddingRight(), Math.max(0, navPad))
+            } else {
+                applyQwea0Params(tabBar, content, density, false)
+            }
             installTintOverride()
 
             host.addView(tabBar, host.getChildCount(), FrameLayout.LayoutParams(
@@ -723,6 +770,14 @@ object LiquidGlassInstaller {
 
             tabBar.onTabSelected = handler@{ index ->
                 try {
+                    if (sSearchTabIndex >= 0 && index == sSearchTabIndex) {
+                        restoreTabSelection(tabBar)
+                        if (!openSearchPage(tabBar.context)) {
+                            LiquidGlassLog.log(Log.WARN,
+                                "search-tab: openSearchPage failed, stay on current tab")
+                        }
+                        return@handler
+                    }
                     if (sSyncing || index < 0
                         || index >= sVisibleButtons.size
                     ) {
@@ -751,7 +806,9 @@ object LiquidGlassInstaller {
             placeCenterNow(host, tabBar, sCenterRefStatic, 0)
             applyBarGeometry()
 
-            startBackdropMeter(tabBar)
+            if (tabBar !is MiuixGlassTabBar) {
+                startBackdropMeter(tabBar)
+            }
 
             bar.setVisibility(View.INVISIBLE)
 
@@ -762,7 +819,10 @@ object LiquidGlassInstaller {
             (host as LiquidGlassHostLayout).setExternalRendererActive(true)
 
             LiquidGlassLog.log(Log.INFO,
-                "renderer=QWEA0 LiquidGlassTabBar (glass droplet selection)")
+                if (tabBar is MiuixGlassTabBar)
+                    "renderer=MIUIX docked NavigationBar"
+                else
+                    "renderer=QWEA0 LiquidGlassTabBar (glass droplet selection)")
             sTabBarActive = true
         } catch (t: Throwable) {
             LiquidGlassLog.logErr("qwea0 tabbar unavailable", t)
@@ -821,40 +881,20 @@ object LiquidGlassInstaller {
     }
 
     private fun startBackdropMeter(tabBar: LiquidGlassTabBar) {
-        val meterHolder = AtomicReference<BackdropMeterBridge>()
         val meter = BackdropMeterBridge(tabBar,
-            meter@{ luma ->
+            meter@{ _ ->
                 try {
-                    val act = tabBar.context as? Activity
-                    if (GlassConfig.adaptiveChrome && act != null) {
-                        val appDark = isAppNight(act)
-                        if (sChromeLight != !appDark || sChromeForced) {
-                            sChromeForced = true
-                            sChromeLight = !appDark
-                            tabBar.post {
-                                applyTabBarOverLight(tabBar, appDark)
-                            }
-                        }
-                        return@meter
-                    }
-                    sChromeForced = false
-                    val m0 = meterHolder.get()
-                    val overLight = m0 != null && m0.isOverLight()
-                    if (overLight != sChromeLight) {
-                        sChromeLight = overLight
-                        val flip = overLight
+                    val act = tabBar.context as? Activity ?: return@meter
+                    val appDark = isAppNight(act)
+                    if (sChromeLight != !appDark) {
+                        sChromeLight = !appDark
                         tabBar.post {
-                            applyTabBarOverLight(tabBar,
-                                !flip)
-                            LiquidGlassLog.log(
-                                Log.INFO,
-                                "backdrop flip: overLight=" + flip)
+                            applyTabBarOverLight(tabBar, appDark)
                         }
                     }
                 } catch (ignored: Throwable) {
                 }
             })
-        meterHolder.set(meter)
         tabBar.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {
@@ -1274,7 +1314,7 @@ object LiquidGlassInstaller {
 
     private fun attachTitleBarPanelEntry(activity: Activity?) {
         try {
-            if (activity == null || GlassProvider.prefersHbmod(activity)) {
+            if (activity == null || prefersExternalLiquidGlass(activity)) {
                 return
             }
             if (activity.getWindow() == null) {
@@ -1302,7 +1342,7 @@ object LiquidGlassInstaller {
             return
         }
         val activity = tabBar.getContext() as Activity
-        if (GlassProvider.prefersHbmod(activity)) {
+        if (prefersExternalLiquidGlass(activity)) {
             return
         }
         tabBar.post {
@@ -1798,10 +1838,14 @@ object LiquidGlassInstaller {
         }
         sLastTabs = visibleTabs
         val stableTabs = if (sStableTabs >= 0) sStableTabs else visibleTabs
+        val miuixDocked = tabBar is MiuixGlassTabBar
         val publishHidden = readPublishHidden(tabBar.getContext())
         val circle: Boolean
         val wantHidden: Boolean
-        if (publishHidden) {
+        if (miuixDocked) {
+            circle = false
+            wantHidden = publishHidden || stableTabs % 2 == 1 || stableTabs == 0
+        } else if (publishHidden) {
             circle = false
             wantHidden = true
         } else if (BottomTabHook.isAnyTabHidden()
@@ -2057,8 +2101,10 @@ object LiquidGlassInstaller {
             if (tabs == 0) {
                 return false
             }
-            val f = Math.max(50, Math.min(GlassConfig.tabWidthPct, 150)) / 100f
-            val fit = fitVisibleTabsEffective(tabs)
+            val miuixDocked = barV is MiuixGlassTabBar
+            val f = if (miuixDocked) 1f
+                    else Math.max(50, Math.min(GlassConfig.tabWidthPct, 150)) / 100f
+            val fit = !miuixDocked && fitVisibleTabsEffective(tabs)
             val glide = fit || sFitActive
             sFitActive = fit
             val before = if (glide) captureTabCenters(row) else null
@@ -2068,7 +2114,7 @@ object LiquidGlassInstaller {
             } else {
                 barV.getResources().getDisplayMetrics().density
             }
-            val metrics = if (!fit && GlassConfig.barWidthMode == 0) {
+            val metrics = if (!miuixDocked && !fit && GlassConfig.barWidthMode == 0) {
                 adaptiveMetricsDp(den)
             } else {
                 null
@@ -2335,6 +2381,11 @@ object LiquidGlassInstaller {
                     Math.round(20f * den)
         }
         val available = Math.max(0, hostWidth - lp.rightMargin)
+        if (barV is MiuixGlassTabBar) {
+            lp.rightMargin = 0
+            return setBarWidth(barV, lp, ViewGroup.LayoutParams.MATCH_PARENT, 0,
+                Gravity.TOP or Gravity.FILL_HORIZONTAL, hostWidth)
+        }
         if (!fit) {
             return setBarWidth(barV, lp, ViewGroup.LayoutParams.MATCH_PARENT, 0,
                 Gravity.TOP or
@@ -2560,6 +2611,9 @@ object LiquidGlassInstaller {
 
     private fun reanimateDroplet(tabBar: LiquidGlassTabBar) {
         try {
+            if (tabBar is MiuixGlassTabBar) {
+                return
+            }
             if (sBarWidthAnimator?.isRunning() == true) {
                 return
             }
@@ -2593,11 +2647,29 @@ object LiquidGlassInstaller {
     }
 
     private fun applyTabBarOverLight(tabBar: LiquidGlassTabBar, darkBar: Boolean) {
-        (tabBar as? ThemeAwareGlassTabBar)?.setFollowAppDark(
-            GlassConfig.adaptiveChrome, darkBar)
-        val selectedColor = if (darkBar) 0xFFFFFFFF.toInt() else 0xE6000000.toInt()
-        val normalColor = if (darkBar) 0xB8FFFFFF.toInt() else 0x8C000000.toInt()
+        val barDark = if (tabBar is MiuixGlassTabBar) {
+            ThemeUtils.isDarkTheme(tabBar.context)
+        } else {
+            darkBar
+        }
+        (tabBar as? ThemeAwareGlassTabBar)?.setFollowAppDark(barDark)
+        val selectedColor = if (barDark) 0xFFFFFFFF.toInt() else 0xE6000000.toInt()
+        val normalColor = if (barDark) 0xB8FFFFFF.toInt() else 0x8C000000.toInt()
         var applied = 0
+        try {
+            val af = LiquidGlassTabBar::class.java
+                .getDeclaredField("overLightAppearance")
+            af.setAccessible(true)
+            af.setBoolean(tabBar, !barDark)
+
+            val uts = LiquidGlassTabBar::class.java
+                .getDeclaredMethod("updateTabStyles")
+            uts.setAccessible(true)
+            uts.invoke(tabBar)
+        } catch (t: Throwable) {
+            LiquidGlassLog.log(Log.WARN,
+                "updateTabStyles refresh failed: " + t)
+        }
         try {
             val tf = LiquidGlassTabBar::class.java
                 .getDeclaredField("tabs")
@@ -2620,8 +2692,7 @@ object LiquidGlassInstaller {
                             applied++
                         } else if (value is ImageView) {
                             value.setImageTintList(
-                                ColorStateList
-                                    .valueOf(color))
+                                ColorStateList.valueOf(color))
                             applied++
                         }
                     }
@@ -2630,44 +2701,13 @@ object LiquidGlassInstaller {
         } catch (t: Throwable) {
             LiquidGlassLog.logErr("direct chrome recolor failed", t)
         }
-        try {
-            val af = LiquidGlassTabBar::class.java
-                .getDeclaredField("overLightAppearance")
-            af.setAccessible(true)
-            af.setBoolean(tabBar, !darkBar)
-
-            val uts = LiquidGlassTabBar::class.java
-                .getDeclaredMethod("updateTabStyles")
-            uts.setAccessible(true)
-            uts.invoke(tabBar)
-        } catch (t: Throwable) {
-            LiquidGlassLog.log(Log.WARN,
-                "updateTabStyles refresh failed: " + t)
-        }
         tabBar.invalidate()
         LiquidGlassLog.log(Log.INFO,
-            "chrome theme applied: dark=" + darkBar + " targets=" + applied)
+            "chrome theme applied: dark=" + barDark + " targets=" + applied)
     }
 
     private fun isAppNight(activity: Activity): Boolean {
-        return try {
-            val tv = android.util.TypedValue()
-            if (activity.theme.resolveAttribute(
-                    android.R.attr.isLightTheme, tv, true)) {
-                return tv.data == 0
-            }
-            val mode = activity.getResources().getConfiguration().uiMode and
-                    Configuration.UI_MODE_NIGHT_MASK
-            mode == Configuration.UI_MODE_NIGHT_YES
-        } catch (ignored: Throwable) {
-            try {
-                val mode = activity.getResources().getConfiguration().uiMode and
-                        Configuration.UI_MODE_NIGHT_MASK
-                mode == Configuration.UI_MODE_NIGHT_YES
-            } catch (t: Throwable) {
-                false
-            }
-        }
+        return ThemeUtils.isDarkTheme(activity)
     }
 
     private fun insertCenterGap(context: Context, tabBar: ViewGroup) {
@@ -2779,6 +2819,17 @@ object LiquidGlassInstaller {
                     .getDisplayMetrics().widthPixels
             }
             if (parentWidth <= 0) {
+                return
+            }
+            if (isMiuixEnabled(host.getContext())) {
+                val changed = lp.width != ViewGroup.LayoutParams.MATCH_PARENT
+                        || lp.leftMargin != 0 || lp.rightMargin != 0
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.leftMargin = 0
+                lp.rightMargin = 0
+                if (changed) {
+                    host.setLayoutParams(lp)
+                }
                 return
             }
             val den = if (sDensity > 0) {
@@ -2952,11 +3003,18 @@ object LiquidGlassInstaller {
             }
             val den = if (sDensity > 0) sDensity else 3f
             val hDp = GlassConfig.barHeightDp
+            val miuixDocked = barV is MiuixGlassTabBar
             val blp = barV.getLayoutParams() as FrameLayout.LayoutParams
-            blp.height = if (hDp <= 0) {
+            blp.height = if (miuixDocked || hDp <= 0) {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             } else {
                 Math.round(hDp * den)
+            }
+            if (miuixDocked) {
+                blp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                blp.leftMargin = 0
+                blp.rightMargin = 0
+                blp.gravity = Gravity.TOP or Gravity.FILL_HORIZONTAL
             }
             barV.setLayoutParams(blp)
 
@@ -2964,7 +3022,8 @@ object LiquidGlassInstaller {
 
             val off = Math.max(0, GlassConfig.barOffsetDp)
             host.setPadding(host.getPaddingLeft(), host.getPaddingTop(),
-                host.getPaddingRight(), sBasePadBottom +
+                host.getPaddingRight(),
+                if (miuixDocked) 0 else sBasePadBottom +
                         Math.round(off * den))
 
             applyBarSideMargins(host)
@@ -3174,9 +3233,6 @@ object LiquidGlassInstaller {
     private var sChromeLight = false
 
     @Volatile
-    private var sChromeForced = false
-
-    @Volatile
     private var sHostRef: ViewGroup? = null
 
     @Volatile
@@ -3325,7 +3381,7 @@ object LiquidGlassInstaller {
                     if (r is View && !sGlassEntries.containsKey(r)) {
                         val icon = r
                         val cx = icon.getContext()
-                        if (cx is Activity && !GlassProvider.prefersHbmod(cx)) {
+                        if (cx is Activity && !prefersExternalLiquidGlass(cx)) {
                             sGlassEntries[icon] = true
                             val a = cx
                             icon.setOnLongClickListener {
@@ -3386,7 +3442,7 @@ object LiquidGlassInstaller {
             if (activity.isFinishing() || activity.isDestroyed() || attempt > 10) {
                 return
             }
-            if (GlassProvider.prefersHbmod(activity)) {
+            if (prefersExternalLiquidGlass(activity)) {
                 return
             }
             val id = activity.getResources().getIdentifier(

@@ -2,21 +2,17 @@ package com.better.heybox.liquidglass
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
 import android.view.ViewTreeObserver
+import com.better.heybox.ThemeUtils
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 internal class MiuixGlassTabBar(context: Context) :
@@ -24,20 +20,15 @@ internal class MiuixGlassTabBar(context: Context) :
 
     private val mDensity: Float = context.resources.displayMetrics.density
 
-    private val mPill = GlassSelectionPill()
-
-    private var mPillBroken = false
-
     private val mBounds = RectF()
 
-    private val mShaderMatrix = Matrix()
     private val mGlassPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mFallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val mTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val mTopDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private var mUseAboveOnly = false
     private var mBackdrop: Bitmap? = null
-    private var mRadius = 0f
     private var mLastCaptureAt = 0L
     private var mCapturing = false
 
@@ -53,6 +44,7 @@ internal class MiuixGlassTabBar(context: Context) :
     private var mLogs = 0
 
     private var mPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var mInheritedLiquidDroplet: View? = null
 
     init {
         try {
@@ -62,50 +54,36 @@ internal class MiuixGlassTabBar(context: Context) :
         }
         mDark = initialDarkGuess()
         applyFallbackColor()
-        mPill.setDensity(mDensity)
-        reloadPillConfig()
+        suppressInheritedLiquidDroplet()
     }
 
     private fun initialDarkGuess(): Boolean {
+        return ThemeUtils.isDarkTheme(context)
+    }
+
+    private fun surfaceColor(): Int {
         return try {
-            val darkAlpha = Color.alpha(GlassConfig.darkTint())
-            val lightAlpha = Color.alpha(GlassConfig.lightTint())
-            darkAlpha > lightAlpha + 24
+            ThemeUtils.surfaceColor(context)
         } catch (ignored: Throwable) {
-            false
+            if (mDark) FALLBACK_DARK else FALLBACK_LIGHT
         }
     }
 
     private fun applyFallbackColor() {
-        var color: Int
-        try {
-            color = if (mDark) GlassConfig.darkTint() else GlassConfig.lightTint()
-        } catch (t: Throwable) {
-            color = 0
-        }
-        if (Color.alpha(color) == 0) {
-            color = if (mDark) FALLBACK_DARK else FALLBACK_LIGHT
-        }
-        mFallbackPaint.color = color
-        mFallbackPaint.alpha = min(Color.alpha(color), 0x99)
+        mFallbackPaint.color = surfaceColor()
+        mFallbackPaint.alpha = 255
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        suppressInheritedLiquidDroplet()
         if (mPreDrawListener == null) {
             mPreDrawListener = ViewTreeObserver.OnPreDrawListener {
-                if (mPill.pollSelection(this)) {
-                    reloadPillConfig()
-                    postInvalidateOnAnimation()
-                }
                 maybeCapture()
                 true
             }
             viewTreeObserver.addOnPreDrawListener(mPreDrawListener)
         }
-        mPill.reset()
-        reloadPillConfig()
-
         resetCaptureState()
     }
 
@@ -115,43 +93,40 @@ internal class MiuixGlassTabBar(context: Context) :
         mDrawnViews = 0
         mCaptureFailures = 0
         mTriedRootFallback = false
-        if (mBackdrop != null && !mBackdrop!!.isRecycled) {
-            mBackdrop!!.eraseColor(0)
+        val bmp = mBackdrop
+        if (bmp != null && !bmp.isRecycled) {
+            bmp.eraseColor(0)
         }
         applyFallbackColor()
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
-        if (mPreDrawListener != null) {
+        val listener = mPreDrawListener
+        if (listener != null) {
             try {
-                viewTreeObserver.removeOnPreDrawListener(mPreDrawListener)
+                viewTreeObserver.removeOnPreDrawListener(listener)
             } catch (ignored: Throwable) {
             }
             mPreDrawListener = null
         }
-        mPill.reset()
         super.onDetachedFromWindow()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        suppressInheritedLiquidDroplet()
         mBounds.set(0f, 0f, w.toFloat(), h.toFloat())
-        mRadius = LiquidGlassInstaller.barCornerRadiusPx(h, mDensity)
-        ensureBackdrop(w, h)
-        mPill.reset()
-
         resetCaptureState()
     }
 
     private fun ensureBackdrop(w: Int, h: Int) {
         val bw = max(1, (w * BACKDROP_SCALE).roundToInt())
         val bh = max(1, (h * BACKDROP_SCALE).roundToInt())
-        if (mBackdrop == null || mBackdrop!!.isRecycled
-            || mBackdrop!!.width != bw || mBackdrop!!.height != bh
-        ) {
-            if (mBackdrop != null && !mBackdrop!!.isRecycled) {
-                mBackdrop!!.recycle()
+        val old = mBackdrop
+        if (old == null || old.isRecycled || old.width != bw || old.height != bh) {
+            if (old != null && !old.isRecycled) {
+                old.recycle()
             }
             try {
                 mBackdrop = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
@@ -182,16 +157,17 @@ internal class MiuixGlassTabBar(context: Context) :
             return
         }
 
-        reloadPillConfig()
         mLastCaptureAt = now
         mCapturing = true
         try {
             ensureBackdrop(width, height)
-            if (mBackdrop == null) {
+            val bmp = mBackdrop
+            if (bmp == null) {
                 onCaptureFailed()
                 return
             }
-            val root = rootView ?: run {
+            val root = rootView
+            if (root == null) {
                 onCaptureFailed()
                 return
             }
@@ -205,7 +181,6 @@ internal class MiuixGlassTabBar(context: Context) :
             val shift = if (height > 0) height.toFloat() else 0f
             mUseAboveOnly = dy >= shift
 
-            val bmp = mBackdrop!!
             bmp.eraseColor(0)
             val c = Canvas(bmp)
             c.save()
@@ -226,7 +201,9 @@ internal class MiuixGlassTabBar(context: Context) :
                     captureWholeRoot(root, c, shift)
                 }
                 if (mDrawnViews == 0) {
-                    mBackdrop!!.eraseColor(0)
+                    if (!bmp.isRecycled) {
+                        bmp.eraseColor(0)
+                    }
                     onCaptureFailed()
                     return
                 }
@@ -234,10 +211,9 @@ internal class MiuixGlassTabBar(context: Context) :
 
             val luma = averageLuma()
 
-            val above = lumaAbove()
-            mDark = above <= OVER_LIGHT_LUMA
+            mDark = ThemeUtils.isDarkTheme(context)
             applyFallbackColor()
-            MiuixGlassPipeline.process(mBackdrop, mDensity, mDark)
+            StackBlur.blur(bmp, 4)
             mHasBackdrop = true
             mCaptureFailures = 0
             mTriedRootFallback = false
@@ -258,7 +234,7 @@ internal class MiuixGlassTabBar(context: Context) :
         applyFallbackColor()
         invalidate()
         if (mCaptureFailures == 1 || DEBUG_APPEARANCE) {
-            LiquidGlassLog.log(Log.INFO, "miuix tabbar capture retry, failures=$mCaptureFailures")
+            LiquidGlassLog.log(Log.INFO, "miuix tabbar capture retry, failures=" + mCaptureFailures)
         }
     }
 
@@ -269,12 +245,11 @@ internal class MiuixGlassTabBar(context: Context) :
         val vis = visibility
         setVisibility(INVISIBLE)
         try {
-            val selfTopCanvas = shift
-            if (selfTopCanvas <= 0f) {
+            if (shift <= 0f) {
                 return
             }
             canvas.save()
-            canvas.clipRect(0f, 0f, width.toFloat(), selfTopCanvas)
+            canvas.clipRect(0f, 0f, width.toFloat(), shift)
             root.draw(canvas)
             canvas.restore()
             mDrawnViews = 1
@@ -365,38 +340,13 @@ internal class MiuixGlassTabBar(context: Context) :
         return false
     }
 
-    private fun lumaAbove(): Int {
-        if (mBackdrop == null || mBackdrop!!.isRecycled) {
-            return 255
-        }
-        val w = mBackdrop!!.width
-        val h = mBackdrop!!.height
-        val limit = max(1, (h * 0.30f).roundToInt())
-        val stepX = max(1, w / 24)
-        val stepY = max(1, limit / 6)
-        var sum = 0L
-        var count = 0
-        var y = 0
-        while (y < limit) {
-            var x = 0
-            while (x < w) {
-                val px = mBackdrop!!.getPixel(x, y)
-                sum += (((px shr 16) and 0xFF) * 30 + ((px shr 8) and 0xFF) * 59
-                        + (px and 0xFF) * 11) / 100
-                count++
-                x += stepX
-            }
-            y += stepY
-        }
-        return if (count == 0) 255 else (sum / count).toInt()
-    }
-
     private fun averageLuma(): Int {
-        if (mBackdrop == null || mBackdrop!!.isRecycled) {
+        val bmp = mBackdrop
+        if (bmp == null || bmp.isRecycled) {
             return 255
         }
-        val w = mBackdrop!!.width
-        val h = mBackdrop!!.height
+        val w = bmp.width
+        val h = bmp.height
         val stepX = max(1, w / 24)
         val stepY = max(1, h / 8)
         var sum = 0L
@@ -405,7 +355,7 @@ internal class MiuixGlassTabBar(context: Context) :
         while (y < h) {
             var x = 0
             while (x < w) {
-                val px = mBackdrop!!.getPixel(x, y)
+                val px = bmp.getPixel(x, y)
                 sum += (((px shr 16) and 0xFF) * 30 + ((px shr 8) and 0xFF) * 59
                         + (px and 0xFF) * 11) / 100
                 count++
@@ -417,7 +367,7 @@ internal class MiuixGlassTabBar(context: Context) :
     }
 
     private fun updateAppearance(luma: Int) {
-        val overLight = luma > OVER_LIGHT_LUMA
+        val overLight = !ThemeUtils.isDarkTheme(context)
         mOverLight = overLight
         try {
             onAppearanceChanged(overLight)
@@ -428,81 +378,69 @@ internal class MiuixGlassTabBar(context: Context) :
         if (DEBUG_APPEARANCE && mLogs++ < 20) {
             Log.i(
                 "BetterHeybox", "miuix tabbar overLight=$overLight"
-                        + " avg=$luma dark=$mDark aboveOnly=$mUseAboveOnly"
+                        + " avg=" + luma
+                        + " dark=" + mDark + " aboveOnly=" + mUseAboveOnly
                         + " w=$width h=$height"
             )
         }
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (mHasBackdrop && mBackdrop != null && !mBackdrop!!.isRecycled) {
-            val bmp = mBackdrop!!
-            val bw = bmp.width
-            val bh = bmp.height
-            if (mUseAboveOnly && bh > height && height > 0) {
-                val shader = BitmapShader(
-                    bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
-                )
-                mShaderMatrix.setScale(width / bw.toFloat(), 1f)
-                shader.setLocalMatrix(mShaderMatrix)
-                mGlassPaint.shader = shader
-            } else {
-                val shader = BitmapShader(
-                    bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
-                )
-                mShaderMatrix.setScale(width / bw.toFloat(), height / bh.toFloat())
-                shader.setLocalMatrix(mShaderMatrix)
-                mGlassPaint.shader = shader
-            }
-
+        mDark = initialDarkGuess()
+        applyFallbackColor()
+        val bmp = mBackdrop
+        if (mHasBackdrop && bmp != null && !bmp.isRecycled) {
             mGlassPaint.alpha = GLASS_ALPHA
-            canvas.drawRoundRect(mBounds, mRadius, mRadius, mGlassPaint)
-            mGlassPaint.shader = null
-            mTintPaint.color = if (mDark) DARK_TINT else LIGHT_TINT
-            mTintPaint.alpha = Color.alpha(mTintPaint.color)
-            canvas.drawRoundRect(mBounds, mRadius, mRadius, mTintPaint)
+            mGlassPaint.isFilterBitmap = true
+            canvas.drawBitmap(bmp, null, mBounds, mGlassPaint)
+
+            mTintPaint.color = surfaceColor()
+            mTintPaint.alpha = SURFACE_BLEND_ALPHA
+            canvas.drawRect(mBounds, mTintPaint)
             mTintPaint.alpha = 255
         } else {
-            canvas.drawRoundRect(mBounds, mRadius, mRadius, mFallbackPaint)
+            canvas.drawRect(mBounds, mFallbackPaint)
         }
-        MiuixGlassPipeline.drawEdgeHighlight(canvas, mBounds, mRadius, mDensity, mDark)
-        if (PILL_BELOW_DROPLET) {
-            drawSelectionPill(canvas)
-        }
+        mTopDividerPaint.color = if (mDark) 0x24FFFFFF else 0x18000000
+        mTopDividerPaint.strokeWidth = max(1f, 0.5f * mDensity)
+        canvas.drawLine(0f, 0f, width.toFloat(), 0f, mTopDividerPaint)
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (!PILL_BELOW_DROPLET) {
-            drawSelectionPill(canvas)
-        }
+        suppressInheritedLiquidDroplet()
         super.dispatchDraw(canvas)
     }
 
-    private fun drawSelectionPill(canvas: Canvas) {
-        if (mPillBroken) {
-            return
-        }
+    private fun suppressInheritedLiquidDroplet() {
         try {
-            if (mPill.draw(canvas, this, mDark)) {
-                postInvalidateOnAnimation()
+            var droplet = mInheritedLiquidDroplet
+            if (droplet == null) {
+                val field = com.example.liquidglass.LiquidGlassTabBar::class.java
+                    .getDeclaredField("droplet")
+                field.isAccessible = true
+                val value = field.get(this)
+                if (value is View) {
+                    droplet = value
+                    mInheritedLiquidDroplet = value
+                }
+            }
+            if (droplet != null) {
+                droplet.animate().cancel()
+                droplet.alpha = 0f
+                droplet.visibility = View.GONE
+                droplet.isEnabled = false
+                droplet.isClickable = false
             }
         } catch (t: Throwable) {
-            mPillBroken = true
-            LiquidGlassLog.logErr("miuix tabbar selection pill failed", t)
-        }
-    }
-
-    private fun reloadPillConfig() {
-        try {
-            mPill.reloadConfig()
-        } catch (t: Throwable) {
-            LiquidGlassLog.logErr("miuix tabbar pill config failed", t)
+            if (mLogs++ < 1) {
+                LiquidGlassLog.logErr("miuix failed to suppress inherited liquid droplet", t)
+            }
         }
     }
 
     companion object {
 
-        private const val CAPTURE_INTERVAL_MS = 120L
+        private const val CAPTURE_INTERVAL_MS = 32L
 
         private const val RETRY_INTERVAL_MS = 200L
 
@@ -511,17 +449,12 @@ internal class MiuixGlassTabBar(context: Context) :
 
         private const val DEBUG_APPEARANCE = false
 
-        private const val OVER_LIGHT_LUMA = 150
-        private const val BACKDROP_SCALE = 1.0f
+        private const val BACKDROP_SCALE = 0.20f
 
-        private const val GLASS_ALPHA = 168
+        private const val GLASS_ALPHA = 255
+        private const val SURFACE_BLEND_ALPHA = 208
 
-        private const val LIGHT_TINT = 0x24FFFFFF
-        private const val DARK_TINT = 0x24101214
-
-        private const val FALLBACK_DARK = 0x38000000
-        private const val FALLBACK_LIGHT = 0x40FFFFFF.toInt()
-
-        private const val PILL_BELOW_DROPLET = true
+        private const val FALLBACK_DARK = 0xFF1C1C1E.toInt()
+        private const val FALLBACK_LIGHT = 0xFFF7F7F8.toInt()
     }
 }

@@ -126,6 +126,19 @@ object ThemeUtils {
         val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         return night == Configuration.UI_MODE_NIGHT_YES
     }
+    
+    @JvmStatic
+    fun isDarkTheme(context: Context?): Boolean {
+        if (context == null) return false
+        try {
+            val value = TypedValue()
+            if (context.theme.resolveAttribute(android.R.attr.isLightTheme, value, true)) {
+                return value.data == 0
+            }
+        } catch (ignored: Throwable) {
+        }
+        return isDarkMode(context)
+    }
 
     @JvmStatic
     fun dp(context: Context?, value: Float): Int {
