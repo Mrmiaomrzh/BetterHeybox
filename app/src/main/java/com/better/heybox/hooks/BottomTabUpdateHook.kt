@@ -46,6 +46,21 @@ class BottomTabUpdateHook(private val module: MainModule) {
     }
 
     private fun findTabUpdate(cl: ClassLoader): Method? {
+        try {
+            val tabManager = Class.forName("com.max.xiaoheihe.utils.TabManager", false, cl)
+            find(
+                tabManager,
+                "Q",
+                listOf(
+                    "java.lang.String",
+                    "java.lang.String",
+                    "com.max.xiaoheihe.bean.account.tab.TabListObj",
+                    "com.max.xiaoheihe.bean.account.tab.TabListObj"
+                ),
+                "TabListObj"
+            )?.let { return it }
+        } catch (_: Throwable) {
+        }
         for (name in TAB_LIST_CLASSES) {
             val tabs = try {
                 Class.forName(name, false, cl)

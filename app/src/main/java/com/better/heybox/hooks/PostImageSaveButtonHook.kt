@@ -285,7 +285,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     companion object {
-        private val POST_MODEL_GETTERS = arrayOf("s5", "v5", "b5")
+        private val POST_MODEL_GETTERS = arrayOf("u5", "s5", "v5", "b5")
         private var current = WeakReference<PostImageSaveButtonHook>(null)
 
         @JvmStatic

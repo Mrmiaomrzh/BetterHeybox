@@ -1405,14 +1405,19 @@ class PostFilterHook(module: MainModule) {
             return cached
         }
         val value = try {
-            Class.forName("com.max.xiaoheihe.utils.m1", false, cl)
+            Class.forName("com.max.xiaoheihe.utils.l1", false, cl)
                 .getMethod("j").invoke(null)
         } catch (t: Throwable) {
             try {
-                Class.forName("com.max.xiaoheihe.utils.g1", false, cl)
+                Class.forName("com.max.xiaoheihe.utils.m1", false, cl)
                     .getMethod("j").invoke(null)
             } catch (t2: Throwable) {
-                null
+                try {
+                    Class.forName("com.max.xiaoheihe.utils.g1", false, cl)
+                        .getMethod("j").invoke(null)
+                } catch (t3: Throwable) {
+                    null
+                }
             }
         }
         val text = if (value == null) "" else stringify(value).trim()
