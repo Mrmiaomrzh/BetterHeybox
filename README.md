@@ -17,7 +17,7 @@
 > 本项目授权条款以 [`LICENSE`](LICENSE)为准，
 
 > [!Note]
-> 当前支持小黑盒 1.3.396、1.3.397、1.3.398、1.3.399、1.3.400、1.3.401、1.3.402、1.3.403、[1.3.404](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.404-1159/Release-1.3.404.1159.-20261128.apk)、1.3.405 版本，其他版本出现的问题不会进行处理
+> 当前支持小黑盒 1.3.396、1.3.397、1.3.398、1.3.399、1.3.400、1.3.401、1.3.402、1.3.403、[1.3.404](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.404-1159/Release-1.3.404.1159.-20261128.apk)、[1.3.405](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.405-1162/Release-1.3.405-1162-20261209.apk)、[1.3.406](https://github.com/Mrmiaomrzh/HeyboxAPK/releases/download/release-v1.3.406-1164/Release-1.3.406-1164-20261215.apk) 版本，其他版本出现的问题不会进行处理
 
 > [!WARNING]
 > 使用免Root框架`「NPatch」`时，需要选择`破解签名校验`为`Extreme`，不然会有缺少参数闪退的问题
@@ -289,7 +289,7 @@
 
 | 功能 | 说明 |
 |------|------|
-| 版本前置检测 | 支持版本为 1.3.396–1.3.405，不匹配时提示 |
+| 版本前置检测 | 支持版本为 1.3.396–1.3.406，不匹配时提示 |
 | 扫一扫快捷方式 | 默认关闭；开启后可长按小黑盒桌面图标，快速打开扫一扫 |
 | 首启免责声明 | 首次打开小黑盒需「同意并继续」 |
 | 关于 | 查看模块版本号、打开 GitHub 仓库 |
@@ -302,8 +302,8 @@
 | 项 | 值 |
 |----|----|
 | 语言 | Kotlin（JVM Java 17） |
-| Hook 框架 | YukiHook 1.5.1（core / compiler / runtime-libxposed） |
-| 反射工具 | KavaRef 1.1.1 |
+| Hook 框架 | YukiHook 1.5.2（core / compiler / runtime-libxposed） |
+| 反射工具 | KavaRef 1.2.0 |
 | Hook API | `io.github.libxposed:api:102.0.0` |
 | Service | `io.github.libxposed:service:102.0.0` |
 | 字节码分析 | `org.luckypray:dexkit:2.3.1` |

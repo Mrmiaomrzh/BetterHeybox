@@ -1,0 +1,123 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.highcapable.yukihookapi",
+    "module": "yukihook-compiler",
+    "version": "1.5.2",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "yukihook-compiler-1.5.2.jar",
+          "url": "yukihook-compiler-1.5.2.jar",
+          "size": 46977,
+          "sha512": "3803742bd159bbc38104b235e77fa85dd97fab45baa9e9b7f311f7f8772b75c668cf3c5d1b8a6986498ee999f741be857913272e1704ed4cf997cad667de14b6",
+          "sha256": "ba8ed96a7b0d4628e49d5960f4cd18b9e0125d92397d537cd08b1bb02b9c5c64",
+          "sha1": "7f8616309896f468dd2b0248be0551dc77d68a89",
+          "md5": "db1083221fa7ce251ededc0998f8df80"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.google.auto.service",
+          "module": "auto-service-annotations",
+          "version": {
+            "requires": "1.1.1"
+          }
+        },
+        {
+          "group": "com.squareup",
+          "module": "kotlinpoet",
+          "version": {
+            "requires": "2.4.0"
+          }
+        },
+        {
+          "group": "com.squareup",
+          "module": "kotlinpoet-ksp",
+          "version": {
+            "requires": "2.4.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "yukihook-compiler-1.5.2.jar",
+          "url": "yukihook-compiler-1.5.2.jar",
+          "size": 46977,
+          "sha512": "3803742bd159bbc38104b235e77fa85dd97fab45baa9e9b7f311f7f8772b75c668cf3c5d1b8a6986498ee999f741be857913272e1704ed4cf997cad667de14b6",
+          "sha256": "ba8ed96a7b0d4628e49d5960f4cd18b9e0125d92397d537cd08b1bb02b9c5c64",
+          "sha1": "7f8616309896f468dd2b0248be0551dc77d68a89",
+          "md5": "db1083221fa7ce251ededc0998f8df80"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "yukihook-compiler-1.5.2-sources.jar",
+          "url": "yukihook-compiler-1.5.2-sources.jar",
+          "size": 17762,
+          "sha512": "508c201b53f3644b4b82c9c4ee39741846b6c4aefb2610714ce275b304ff720d51c5c9f5a8ca435d04c5b721d54f0c0540e2c672ccdfdfc7889722a95939276b",
+          "sha256": "746704b05b7169cb3ab07b25e775c8e92ef83e7b28bc62a8e2434e4e5e161e06",
+          "sha1": "7ed7a7ad63ee3a2f05a9492b42a8c140170ae0df",
+          "md5": "9a1369d7931e654d5b4f618ec6f8b2af"
+        }
+      ]
+    }
+  ]
+}

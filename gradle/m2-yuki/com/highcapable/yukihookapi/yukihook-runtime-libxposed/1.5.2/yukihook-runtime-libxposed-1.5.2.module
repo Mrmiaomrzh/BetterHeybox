@@ -1,0 +1,117 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.highcapable.yukihookapi",
+    "module": "yukihook-runtime-libxposed",
+    "version": "1.5.2",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "yukihook-runtime-libxposed-1.5.2.aar",
+          "url": "yukihook-runtime-libxposed-1.5.2.aar",
+          "size": 89505,
+          "sha512": "b9c3ad5b1d1d392058a770f26805195bf193d8d3eee48b100334e4de39708239e542896299d38fc4658f88b4a4bd184840f2c9f6d64984caa0214fcd5091af98",
+          "sha256": "37474d103b1e4d25d0a1be6af5cf5c69788c82a863f45bf954cb4a0fc91865c4",
+          "sha1": "8a5256ccb5708f0ade0e3c1f6aef62cb418996f5",
+          "md5": "137466c6d5a620ac3333e963ffd76ee2"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "io.github.libxposed",
+          "module": "service",
+          "version": {
+            "requires": "102.0.0"
+          }
+        },
+        {
+          "group": "com.highcapable.yukihookapi",
+          "module": "yukihook-core",
+          "version": {
+            "requires": "1.5.2"
+          }
+        },
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "yukihook-runtime-libxposed-1.5.2.aar",
+          "url": "yukihook-runtime-libxposed-1.5.2.aar",
+          "size": 89505,
+          "sha512": "b9c3ad5b1d1d392058a770f26805195bf193d8d3eee48b100334e4de39708239e542896299d38fc4658f88b4a4bd184840f2c9f6d64984caa0214fcd5091af98",
+          "sha256": "37474d103b1e4d25d0a1be6af5cf5c69788c82a863f45bf954cb4a0fc91865c4",
+          "sha1": "8a5256ccb5708f0ade0e3c1f6aef62cb418996f5",
+          "md5": "137466c6d5a620ac3333e963ffd76ee2"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "yukihook-runtime-libxposed-1.5.2-sources.jar",
+          "url": "yukihook-runtime-libxposed-1.5.2-sources.jar",
+          "size": 31934,
+          "sha512": "dd620fb00e74e849d4235ca164ff5eb525ef7750a892c8a4ac9f8a361b1a0e806da5bfbbdedf52d552c9ce28448751e97dff7b1807962c64682c1a6227332f50",
+          "sha256": "78d00e00c36e5f8d07a05b0f2e49fef1e365d372733cc21a3f6f943b7337acba",
+          "sha1": "a04515382c7758907e52cdbd5f69de4753bdfd99",
+          "md5": "96d9c79506b3f8144ad1106caac77950"
+        }
+      ]
+    }
+  ]
+}

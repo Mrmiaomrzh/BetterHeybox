@@ -223,8 +223,8 @@ class ArchiveSaveHook(private val module: MainModule) {
             val lower = key.lowercase()
             if (!lower.contains("link")) continue
             if (!lower.contains("id")) continue
-            val value = extras.get(key) ?: continue
-            val text = value.toString().trim()
+            val value = extras.getString(key) ?: continue
+            val text = value.trim()
             if (text.isNotEmpty() && text.all { it.isDigit() }) return text
         }
         return null

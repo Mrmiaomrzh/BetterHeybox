@@ -347,6 +347,7 @@ object ArchiveJson {
             if (!o.has(name) || o.isNull(name)) continue
             val raw = o.opt(name)
             val value = when (raw) {
+                null -> 0L
                 is Number -> raw.toLong()
                 is String -> raw.trim().toLongOrNull() ?: 0L
                 else -> 0L

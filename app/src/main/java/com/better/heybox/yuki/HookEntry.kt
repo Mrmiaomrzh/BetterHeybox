@@ -8,6 +8,7 @@ import com.better.heybox.ModuleResourceCleanup
 import com.highcapable.yukihookapi.annotation.xposed.YukiHookLibXposedEntry
 import com.highcapable.yukihookapi.hook.factory.configure
 import com.highcapable.yukihookapi.hook.factory.encase
+import com.highcapable.yukihookapi.hook.log.YLog
 import com.highcapable.yukihookapi.hook.xposed.YukiHookXposedModule
 import com.highcapable.yukihookapi.hook.xposed.reload.lifecycle.registerModuleLifecycle
 
@@ -21,10 +22,14 @@ import com.highcapable.yukihookapi.hook.xposed.reload.lifecycle.registerModuleLi
 object HookEntry : YukiHookXposedModule {
 
     override fun onInit() {
+        val verboseLog = BuildFlags.DEBUG && runCatching {
+            HeyboxPrefs.getBoolean(App.KEY_VERBOSE_LOG, false)
+        }.getOrDefault(false)
         configure {
-            debug = BuildFlags.DEBUG && runCatching {
-                HeyboxPrefs.getBoolean(App.KEY_VERBOSE_LOG, false)
-            }.getOrDefault(false)
+            debug = verboseLog
+            logging {
+                level = if (verboseLog) YLog.Level.DEBUG else YLog.Level.INFO
+            }
         }
         registerModuleLifecycle {
             onDispose { ModuleResourceCleanup.releaseAll() }

@@ -1,0 +1,132 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.highcapable.yukihookapi",
+    "module": "yukihook-runtime-xposed82",
+    "version": "1.5.2",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.2"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "yukihook-runtime-xposed82-1.5.2.aar",
+          "url": "yukihook-runtime-xposed82-1.5.2.aar",
+          "size": 57001,
+          "sha512": "8f0081d928ec4f0bd4c20657e996ad4ca52380f1c1ae853fed8059439e9bed1f7f842d594a7eadc352ee585f5297636eed69750f57931da9a28763ef0d799f1f",
+          "sha256": "9ff17d2d365a2da14768df7d0b9535479224c0e81f10e402a4f0c3d00cded838",
+          "sha1": "94bf1220b7f29d999241d6f87de28b603c15e07c",
+          "md5": "4119731a220be8a884df4d5989d73c39"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.highcapable.yukihookapi",
+          "module": "yukihook-core",
+          "version": {
+            "requires": "1.5.2"
+          }
+        },
+        {
+          "group": "com.highcapable.kavaref",
+          "module": "kavaref-bom",
+          "version": {
+            "requires": "1.2.0"
+          },
+          "attributes": {
+            "org.gradle.category": "platform"
+          }
+        },
+        {
+          "group": "com.highcapable.kavaref",
+          "module": "kavaref-core"
+        },
+        {
+          "group": "com.highcapable.kavaref",
+          "module": "kavaref-android"
+        },
+        {
+          "group": "com.highcapable.kavaref",
+          "module": "kavaref-extension"
+        },
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.5.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "yukihook-runtime-xposed82-1.5.2.aar",
+          "url": "yukihook-runtime-xposed82-1.5.2.aar",
+          "size": 57001,
+          "sha512": "8f0081d928ec4f0bd4c20657e996ad4ca52380f1c1ae853fed8059439e9bed1f7f842d594a7eadc352ee585f5297636eed69750f57931da9a28763ef0d799f1f",
+          "sha256": "9ff17d2d365a2da14768df7d0b9535479224c0e81f10e402a4f0c3d00cded838",
+          "sha1": "94bf1220b7f29d999241d6f87de28b603c15e07c",
+          "md5": "4119731a220be8a884df4d5989d73c39"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "yukihook-runtime-xposed82-1.5.2-sources.jar",
+          "url": "yukihook-runtime-xposed82-1.5.2-sources.jar",
+          "size": 18868,
+          "sha512": "b070bd77c6c000fe1554abe4bd2fba9b5ec866b8a9321506dd33cce1d92f8a66cd39438c12791fdc3a16c64ac030cebe70fdd92f17453638754a5d3962b12dee",
+          "sha256": "f542202b0e544640f622a7065bd1001c94b8cd27428fc69100e6f7d06060f8c8",
+          "sha1": "553dbb38b8c969c6ce9d6961391460a139a7c85f",
+          "md5": "7cb9343c635133ad91ca5b32d9bbf4e0"
+        }
+      ]
+    }
+  ]
+}
