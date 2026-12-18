@@ -16,70 +16,34 @@ object ScreenshotDecorResolver {
     private const val SHARE_URL_PREFIX =
         "https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?link_id="
     private const val COMMENT_OBJ_CLASS = "com.max.basebbs.bean.BBSCommentObj"
-    private const val POST_ACTIVITY_CLASS =
-        "com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2"
-
-    private val POST_MODEL_GETTERS = arrayOf("v5", "s5", "b5")
     private val WHITESPACE = Regex("\\s+")
 
+    fun warmUp(activity: Activity) = ScreenshotPostModel.warmUp(activity)
+
+    fun postModel(activity: Activity): Any? = ScreenshotPostModel.read(activity)
+
     fun resolve(activity: Activity?, units: List<View>?): ScreenshotDecor? {
-        val comment = findComment(units)
-        if (comment != null) {
-            val decor = fromComment(comment)
-            if (decor != null) {
-                return decor
-            }
+        if (units?.any { ScreenshotIds.entryName(it) == ScreenshotIds.POST_BODY || it is android.webkit.WebView } == true) {
+            return fromPost(activity)
         }
-        return fromPost(activity)
+        return units?.firstNotNullOfOrNull { resolveCommentOnly(it) } ?: fromPost(activity)
     }
 
     fun resolvePost(activity: Activity?): ScreenshotDecor? = fromPost(activity)
 
-    private fun findComment(units: List<View>?): Any? {
-        if (units == null) {
-            return null
-        }
-        val seen = LinkedHashSet<String>()
-        for (unit in units) {
-            var view: View? = unit
-            var guard = 0
-            while (view != null && guard++ < 40) {
-                val tag = view.tag
-                if (isCommentObj(tag)) {
-                    return tag
-                }
-                if (tag != null && tag !is String) {
-                    seen.add(tag.javaClass.name)
-                }
-                val child = findTaggedChild(view, seen)
-                if (child != null) {
-                    return child
-                }
-                view = view.parent as? View
-            }
-        }
-        if (seen.isNotEmpty()) {
-            Log.i("BetterHeybox", "截图二维码 未识别的标签: " + seen)
-        }
-        return null
-    }
-
-    private fun findTaggedChild(root: View, seen: MutableSet<String>): Any? {
+    fun resolveCommentOnly(view: View): ScreenshotDecor? {
         val queue = ArrayDeque<View>()
-        queue.add(root)
+        queue.add(view)
         var visited = 0
         while (queue.isNotEmpty() && visited++ < 600) {
-            val view = queue.removeFirst()
-            if (view !== root && isCommentObj(view.tag)) {
-                return view.tag
+            val node = queue.removeFirst()
+            val tag = node.tag
+            if (tag != null && isCommentObj(tag)) {
+                fromComment(tag)?.let { return it }
             }
-            val tag = view.tag
-            if (view !== root && tag != null && tag !is String && seen.size < 12) {
-                seen.add(tag.javaClass.name)
-            }
-            if (view is ViewGroup) {
-                for (index in 0 until view.childCount) {
-                    queue.add(view.getChildAt(index))
+            if (node is ViewGroup) {
+                for (index in 0 until node.childCount) {
+                    queue.add(node.getChildAt(index))
                 }
             }
         }
@@ -133,29 +97,8 @@ object ScreenshotDecorResolver {
         if (activity == null) {
             return null
         }
-        val cl = activity.classLoader
-        val base = Class.forName(POST_ACTIVITY_CLASS, false, cl)
-        if (!base.isInstance(activity)) {
-            return null
-        }
-        var model: Any? = null
-        for (name in POST_MODEL_GETTERS) {
-            val holder = try {
-                base.getMethod(name).invoke(activity)
-            } catch (ignored: Throwable) {
-                null
-            } ?: continue
-            val current = try {
-                holder.javaClass.getMethod("Z").invoke(holder)
-            } catch (ignored: Throwable) {
-                null
-            }
-            if (current != null) {
-                model = current
-                break
-            }
-        }
-        if (model == null) {
+        val model = postModel(activity) ?: run {
+            Log.w("BetterHeybox", "截图二维码未获取到帖子模型")
             return null
         }
 
@@ -175,6 +118,7 @@ object ScreenshotDecorResolver {
             }
         }
         if (shareUrl.isEmpty()) {
+            Log.w("BetterHeybox", "截图二维码未获取到分享链接或帖子 ID")
             return null
         }
         if (title.isEmpty()) {

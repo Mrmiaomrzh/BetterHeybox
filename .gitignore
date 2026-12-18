@@ -11,54 +11,22 @@ app/obj/
 
 app/src/test/
 
-.idea/
-*.iml
 local.properties
-
-captures/
-.externalNativeBuild/
-.cxx/
-
 .kotlin/
 
 .yuki-probe/
-analysis/
-.tools/
-hbcap/
-tools/mcp/
-app/src/main/java/com/better/heybox/McpSwitchBridge.kt
 
 keystore/
 keystore.properties
 *.jks
 *.keystore
-
-*.hprof
 .DS_Store
 Thumbs.db
-.zcode/
-.opensuilla/
-
-.LCK*
-*~
-.#*
-*.swp
-*.swo
-*.bak
 
 dist/
 scripts/
 !.github/scripts/
 
-.poc/
-
-.ktcheck/
-.kprobe/
+tools/
 _ktcheck/
-_apiprobe/
-_kprobe/
-_cp.txt
-_jcp.txt
-
-.git-rewrite/
 *.bundle

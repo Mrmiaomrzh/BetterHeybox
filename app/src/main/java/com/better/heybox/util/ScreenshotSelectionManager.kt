@@ -1,6 +1,7 @@
 package com.better.heybox.util
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -19,6 +20,9 @@ import android.view.Window
 import android.widget.TextView
 import com.better.heybox.App
 import com.better.heybox.HeyboxPrefs
+import com.better.heybox.MainModule
+import android.os.Handler
+import android.os.Looper
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.lang.reflect.Method
@@ -29,8 +33,15 @@ import kotlin.math.max
 
 class ScreenshotSelectionManager private constructor() {
 
-    private val selected = LinkedHashMap<View, Selection>()
+    private val selected = LinkedHashMap<String, Selection>()
     private val originalForegrounds = WeakHashMap<View, Drawable?>()
+    private val activeBindings = WeakHashMap<View, String>()
+    private val snapshots = SnapshotStore()
+    private var selectionSequence = 0L
+    private var lastBindingSweep = 0L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var selectionEpoch = 0L
+    private var pendingCapture: PendingCapture? = null
 
     private val ignored: MutableSet<View> =
         java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
@@ -41,6 +52,7 @@ class ScreenshotSelectionManager private constructor() {
         java.util.concurrent.CopyOnWriteArrayList()
     private var active = false
     private var lastInvalidCount = 0
+    private var lastCaptureFailure: String? = null
     private var downRawX = 0f
     private var downRawY = 0f
     private var moved = false
@@ -61,7 +73,23 @@ class ScreenshotSelectionManager private constructor() {
 
     fun count(): Int = selected.size
 
-    fun isSelected(unitView: View): Boolean = selected.containsKey(unitView)
+    fun isSelected(unitView: View): Boolean {
+        val unit = ScreenshotUnit.resolve(unitView)
+        if (unit != null) {
+            val identity = identify(unit.view, unit.comment, unit.idName)
+            val selection = selected[identity.key]
+            if (selection != null && selection.view === unit.view && stillValid(selection)) {
+                return true
+            }
+        }
+        for (selection in selected.values) {
+            if (selection.view === unitView && stillValid(selection)) {
+                return true
+            }
+        }
+        val body = selected[postBodyKey()]
+        return body != null && body.view === unitView
+    }
 
     fun ignore(view: View?) {
         if (view != null) {
@@ -99,13 +127,16 @@ class ScreenshotSelectionManager private constructor() {
     }
 
     fun exit() {
-        if (!active && originalForegrounds.isEmpty()) {
+        if (!active && selected.isEmpty() && originalForegrounds.isEmpty()
+            && activeBindings.isEmpty() && snapshots.isEmpty() && pendingCapture == null
+        ) {
             return
         }
         active = false
         for (view in ArrayList(originalForegrounds.keys)) {
             restoreForeground(view)
         }
+        activeBindings.clear()
         clearSelectionInternal()
         activityRef = WeakReference(null)
         postBodyRef = WeakReference(null)
@@ -122,18 +153,22 @@ class ScreenshotSelectionManager private constructor() {
             }
             return
         }
-        applySelection(unit, !selected.containsKey(unit.view))
+        val key = identify(unit.view, unit.comment, unit.idName).key
+        applySelection(unit, !selected.containsKey(key))
     }
 
     fun togglePostBody(body: View?) {
         if (body != null) {
-            applySelection(ScreenshotUnit.postBody(body), !selected.containsKey(body))
+            val unit = ScreenshotUnit.postBody(body) ?: return
+            val key = identify(unit.view, unit.comment, unit.idName).key
+            applySelection(unit, !selected.containsKey(key))
         }
     }
 
     fun toggleUnit(unit: ScreenshotUnit?) {
         if (unit != null) {
-            val want = !selected.containsKey(unit.view)
+            val key = identify(unit.view, unit.comment, unit.idName).key
+            val want = !selected.containsKey(key)
             if (DEBUG) {
                 Log.i(TAG, "截图触控 切换 ${unit.idName} -> $want")
             }
@@ -160,6 +195,10 @@ class ScreenshotSelectionManager private constructor() {
                 downRawX = event.rawX
                 downRawY = event.rawY
                 moved = false
+                try {
+                    reclaimRecycledHighlights()
+                } catch (ignored: Throwable) {
+                }
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -171,11 +210,22 @@ class ScreenshotSelectionManager private constructor() {
                         moved = true
                     }
                 }
+                if (moved && event.eventTime - lastBindingSweep >= BINDING_SWEEP_MS) {
+                    lastBindingSweep = event.eventTime
+                    try {
+                        reclaimRecycledHighlights()
+                    } catch (ignored: Throwable) {
+                    }
+                }
                 return false
             }
             MotionEvent.ACTION_UP -> {
                 val tap = !moved
                 moved = false
+                try {
+                    reconcileVisibleBindings(activity)
+                } catch (ignored: Throwable) {
+                }
                 if (!tap) {
                     return false
                 }
@@ -218,23 +268,65 @@ class ScreenshotSelectionManager private constructor() {
         val activity = activityRef.get() ?: return
         val screenHeight = activity.resources.displayMetrics.heightPixels
         val location = IntArray(2)
-        for (unit in visibleUnits(activity)) {
+        val decor = activity.window.decorView
+        val windowBounds = Rect().also { decor.getWindowVisibleDisplayFrame(it) }
+        val rootOrigin = IntArray(2).also { decor.rootView.getLocationOnScreen(it) }
+        val visible = Rect()
+        val units = visibleUnits(activity)
+        val candidates = units.filter { unit ->
             try {
-                unit.view.getLocationOnScreen(location)
+                val view = unit.view
+                view.getLocationOnScreen(location)
+                if (!unit.comment) {
+                    location[1] <= screenHeight && location[1] + view.height >= 0
+                } else {
+                    val accepted = view.isAttachedToWindow && view.isShown &&
+                        view.windowVisibility == View.VISIBLE && hasVisibleAncestors(view) &&
+                        view.getGlobalVisibleRect(visible) && !visible.isEmpty &&
+                        visible.apply { offset(rootOrigin[0], rootOrigin[1]) }.intersect(windowBounds)
+                    if (unit.idName == ScreenshotIds.COMMENT_BLOCK) {
+                        logCommentCandidate(view, location, accepted)
+                    }
+                    accepted
+                }
             } catch (ignored: Throwable) {
-                continue
+                false
             }
-            if (location[1] > screenHeight || location[1] + unit.view.height < 0) {
-                continue
+        }
+        val roots = candidates.filter { it.comment }.map { it.view }
+        val nested = coveredComments(roots, units.filter { it.comment }.map { it.view }) {
+            it.parent as? View
+        }
+        for (unit in units) {
+            if (unit.comment && unit.view in nested && selected.isNotEmpty()) {
+                applySelection(unit, false)
             }
-            applySelection(unit, true)
+        }
+        for (unit in candidates) {
+            if (!unit.comment || unit.view !in nested) applySelection(unit, true)
         }
     }
 
-    fun clearSelection() {
-        for (view in ArrayList(selected.keys)) {
-            restoreForeground(view)
+    private fun hasVisibleAncestors(view: View): Boolean {
+        var node: View? = view
+        while (node != null) {
+            if (node.visibility != View.VISIBLE || node.alpha <= 0f) return false
+            node = node.parent as? View
         }
+        return true
+    }
+
+    private fun logCommentCandidate(view: View, location: IntArray, accepted: Boolean) {
+        var recycler = view.parent as? View
+        while (recycler != null && !isRecyclerLike(recycler)) {
+            recycler = recycler.parent as? View
+        }
+        val id = recycler?.let { Integer.toHexString(System.identityHashCode(it)) } ?: "-"
+        ScreenshotLog.i("截图全选 父评论 x=${location[0]} y=${location[1]} w=${view.width} h=${view.height} " +
+            "采纳=$accepted rv=$id pos=${adapterPositionOf(view)}")
+    }
+
+    fun clearSelection() {
         clearSelectionInternal()
         notifyCount()
     }
@@ -263,18 +355,267 @@ class ScreenshotSelectionManager private constructor() {
                         + " 有效=${valid.size} 已选=${selected.size}"
             )
         }
-        val location = IntArray(2)
-        valid.sortBy { screenTop(it.view, location) }
+        valid.sortWith(selectionComparator())
         return valid
     }
 
     fun lastInvalidCount(): Int = lastInvalidCount
+
+    fun lastCaptureError(): String? = lastCaptureFailure
+
+    fun selectedCommentDecor(): ScreenshotDecor? {
+        if (selected.values.any { !it.comment }) return null
+        val first = selected.values.minWithOrNull(selectionComparator()) ?: return null
+        if (snapshots.containsKey(first.key)) return snapshots.commentDecor(first.key)
+        val view = if (stillValid(first)) first.view else {
+            val activity = activityRef.get() ?: return null
+            findMatchingUnit(activity, first)?.view ?: return null
+        }
+        return resolveCommentDecor(view)
+    }
+
+    private fun resolveCommentDecor(view: View): ScreenshotDecor? = try {
+        ScreenshotDecorResolver.resolveCommentOnly(view)
+    } catch (ignored: Throwable) {
+        null
+    }
+
+    fun takeCaptureEntries(): List<Pair<View?, Bitmap?>> {
+        val activity = activityRef.get()
+        val ordered = sortedSelections()
+        val entries = ArrayList<Pair<View?, Bitmap?>>(ordered.size)
+        val usedViews = ArrayList<View>(ordered.size)
+        for (selection in ordered) {
+            val cached = if (selection.comment) snapshots.takeMemory(selection.key) else null
+            if (cached != null && !cached.isRecycled) {
+                if (selection.comment) {
+                    entries.add(null to cached)
+                    continue
+                }
+                try {
+                    cached.recycle()
+                } catch (ignored: Throwable) {
+                }
+            }
+            var live: View? = if (stillValid(selection)) selection.view else null
+            if (live == null && activity != null) {
+                val found = findMatchingUnit(activity, selection)
+                if (found != null) {
+                    selection.view = found.view
+                    live = found.view
+                }
+            }
+            val liveView = live
+            if (liveView == null) {
+                if (DEBUG) {
+                    ScreenshotLog.i("截图诊断 选区快照缺失且当前不可见 "
+                                + "comment=${selection.comment} order=${selection.order}"
+                    )
+                }
+                continue
+            }
+            if (usedViews.any { it === liveView }) {
+                continue
+            }
+            val boundKey = activeBindings[liveView]
+            if (boundKey != null && boundKey != selection.key) {
+                restoreForeground(liveView)
+            }
+            usedViews.add(liveView)
+            entries.add(liveView to null)
+        }
+        return entries
+    }
+
+    fun takeCaptureEntriesAsync(done: (List<Pair<View?, Bitmap?>>?) -> Unit) {
+        if (Looper.myLooper() !== Looper.getMainLooper()) {
+            mainHandler.post { takeCaptureEntriesAsync(done) }
+            return
+        }
+        if (pendingCapture != null) {
+            lastCaptureFailure = "正在准备截图，请稍候"
+            mainHandler.post { done(null) }
+            return
+        }
+        if (!active) {
+            lastCaptureFailure = "当前没有可截图的内容"
+            mainHandler.post { done(null) }
+            return
+        }
+        val activity = activityRef.get()
+        if (activity == null || activity.isFinishing || activity.isDestroyed || selected.isEmpty()) {
+            lastCaptureFailure = "当前没有可截图的内容"
+            mainHandler.post { done(null) }
+            return
+        }
+        val ordered = sortedSelections()
+        val cachedKeys = ArrayList<String>()
+        for (selection in ordered) {
+            if (selection.comment && snapshots.containsKey(selection.key)) {
+                cachedKeys.add(selection.key)
+            }
+        }
+        val request = PendingCapture(
+            selectionEpoch, WeakReference(activity), ordered, cachedKeys, done
+        )
+        pendingCapture = request
+        lastInvalidCount = 0
+        lastCaptureFailure = null
+        if (cachedKeys.isEmpty()) {
+            mainHandler.post { finishPreparedRequest(request, null, SnapshotStore.PrepareStatus.READY) }
+            return
+        }
+        val reserveBytes = if (ordered.any { !it.comment }) {
+            snapshots.captureDecodeBudgetBytes() / 3L
+        } else 0L
+        snapshots.prepareAsync(cachedKeys, reserveBytes) { prepared, status ->
+            mainHandler.post { finishPreparedRequest(request, prepared, status) }
+        }
+    }
+
+    private fun finishPreparedRequest(
+        request: PendingCapture,
+        prepared: SnapshotStore.PreparedCapture?,
+        status: SnapshotStore.PrepareStatus
+    ) {
+        if (pendingCapture !== request || request.finished) {
+            prepared?.cancel()
+            return
+        }
+        val activity = activityRef.get()
+        if (!active || request.epoch != selectionEpoch || activity == null
+            || request.activity.get() !== activity || activity.isFinishing || activity.isDestroyed
+        ) {
+            pendingCapture = null
+            request.cancelled = true
+            snapshots.cancelPendingCaptures()
+            prepared?.cancel()
+            lastInvalidCount = 0
+            lastCaptureFailure = null
+            finishRequest(request, null)
+            return
+        }
+        if (request.cachedKeys.isNotEmpty() && prepared == null) {
+            pendingCapture = null
+            lastInvalidCount = 0
+            lastCaptureFailure = if (status == SnapshotStore.PrepareStatus.BUDGET_EXCEEDED) {
+                "待解码的评论快照过多，请减少选中的评论数量后重试"
+            } else {
+                "评论快照读取失败，请重试或减少选中的评论数量"
+            }
+            finishRequest(request, null)
+            return
+        }
+        val cached = HashSet<String>(request.cachedKeys.size)
+        cached.addAll(request.cachedKeys)
+        val liveViews = ArrayList<View?>(request.ordered.size)
+        val invalid = ArrayList<Selection>()
+        for (selection in request.ordered) {
+            if (cached.contains(selection.key)) {
+                liveViews.add(null)
+                continue
+            }
+            var live: View? = if (stillValid(selection)) selection.view else null
+            if (live == null) {
+                val found = findMatchingUnit(activity, selection)
+                if (found != null) {
+                    if (selection.view !== found.view) {
+                        bindSelectionView(selection, found.view)
+                    }
+                    live = found.view
+                }
+            }
+            if (live == null) invalid.add(selection)
+            liveViews.add(live)
+        }
+        if (invalid.isNotEmpty()) {
+            prepared?.cancel()
+            pendingCapture = null
+            var removed = 0
+            for (selection in invalid) {
+                if (selected[selection.key] !== selection) continue
+                selected.remove(selection.key)
+                val view = selection.view
+                if (activeBindings[view] == selection.key) restoreForeground(view)
+                recycleQuietly(snapshots.remove(selection.key))
+                removed++
+            }
+            selectionEpoch++
+            lastInvalidCount = removed
+            lastCaptureFailure = "部分选中内容已失效，已移除失效项，请重新选择后截图"
+            notifyCount()
+            finishRequest(request, null)
+            return
+        }
+        val bitmaps: List<Bitmap>? = if (request.cachedKeys.isEmpty()) {
+            emptyList()
+        } else {
+            prepared?.take()
+        }
+        if (bitmaps == null || bitmaps.size != request.cachedKeys.size) {
+            prepared?.cancel()
+            bitmaps?.forEach { recycleQuietly(it) }
+            pendingCapture = null
+            lastInvalidCount = 0
+            lastCaptureFailure = "评论快照读取失败，请重试或减少选中的评论数量"
+            finishRequest(request, null)
+            return
+        }
+        val byKey = HashMap<String, Bitmap>(bitmaps.size)
+        for (i in request.cachedKeys.indices) {
+            byKey[request.cachedKeys[i]] = bitmaps[i]
+        }
+        val entries = ArrayList<Pair<View?, Bitmap?>>(request.ordered.size)
+        for (i in request.ordered.indices) {
+            val bitmap = byKey[request.ordered[i].key]
+            if (bitmap != null) entries.add(null to bitmap)
+            else entries.add(liveViews[i] to null)
+        }
+        pendingCapture = null
+        lastInvalidCount = 0
+        lastCaptureFailure = null
+        finishRequest(request, entries)
+    }
+
+    private fun finishRequest(
+        request: PendingCapture,
+        entries: List<Pair<View?, Bitmap?>>?
+    ) {
+        if (request.finished) {
+            entries?.forEach { recycleQuietly(it.second) }
+            return
+        }
+        request.finished = true
+        request.callback(entries)
+    }
+
+    private fun invalidatePendingCapture() {
+        selectionEpoch++
+        val request = pendingCapture ?: return
+        pendingCapture = null
+        request.cancelled = true
+        snapshots.cancelPendingCaptures()
+        if (!request.finished) {
+            request.finished = true
+            mainHandler.post { request.callback(null) }
+        }
+    }
 
     private fun stillValid(selection: Selection): Boolean {
         val view = selection.view
         if (!view.isAttachedToWindow || view.width <= 0
             || view.parent == null
         ) {
+            return false
+        }
+        if (selection.key.isNotEmpty()) {
+            val currentIdentity = identify(view, selection.comment, selection.idName)
+            if (currentIdentity.key == selection.key) {
+                return true
+            }
+            if (DEBUG) {
+                ScreenshotLog.i("截图诊断 选区标识已变 " + describe(view))
+            }
             return false
         }
         val position = adapterPositionOf(view)
@@ -289,11 +630,11 @@ class ScreenshotSelectionManager private constructor() {
             }
             return true
         }
-        val now = signature(view)
-        val same = selection.signature.isEmpty() || selection.signature == now
+        val nowSignature = signature(view)
+        val same = selection.signature.isEmpty() || selection.signature == nowSignature
         if (!same && DEBUG) {
             ScreenshotLog.i("截图诊断 选区签名已变 " + describe(view)
-                        + " old=${selection.signature} now=$now"
+                        + " old=${selection.signature} now=$nowSignature"
             )
         }
         return same
@@ -303,29 +644,58 @@ class ScreenshotSelectionManager private constructor() {
         if (activity == null || stale == null) {
             return null
         }
-        val units = visibleUnits(activity)
-        if (stale.adapterPosition >= 0) {
-            for (unit in units) {
-                if (unit.view === stale.view || unit.comment != stale.comment) {
-                    continue
-                }
-                if (adapterPositionOf(unit.view) == stale.adapterPosition) {
-                    return Selection(unit.view, unit.comment, stale.signature, stale.adapterPosition)
-                }
+        val found = findMatchingUnit(activity, stale) ?: return null
+        val previous = stale.view
+        if (previous !== found.view) {
+            if (activeBindings[previous] == stale.key) {
+                restoreForeground(previous)
             }
+            stale.view = found.view
         }
-        if (stale.signature.isEmpty()) {
-            return null
+        if (active) {
+            bindSelectionView(stale, found.view)
         }
+        return stale
+    }
+
+    private fun findMatchingUnit(activity: Activity, selection: Selection): ScreenshotUnit? {
+        val units = visibleUnits(activity)
         for (unit in units) {
-            if (unit.view === stale.view || unit.comment != stale.comment) {
+            if (unit.comment != selection.comment) {
                 continue
             }
-            if (stale.signature == signature(unit.view)) {
-                return Selection(unit.view, unit.comment, stale.signature, adapterPositionOf(unit.view))
+            val identity = identify(unit.view, unit.comment, unit.idName)
+            if (selection.key.isNotEmpty()) {
+                if (identity.key == selection.key) {
+                    return unit
+                }
+                continue
+            }
+            if (selection.adapterPosition >= 0
+                && identity.adapterPosition == selection.adapterPosition
+            ) {
+                return unit
+            }
+            if (selection.signature.isNotEmpty()
+                && selection.signature == identity.signature
+            ) {
+                return unit
             }
         }
         return null
+    }
+
+    private fun sortedSelections(): List<Selection> {
+        val ordered = ArrayList(selected.values)
+        ordered.sortWith(selectionComparator())
+        return ordered
+    }
+
+    private fun selectionComparator(): Comparator<Selection> {
+        return Comparator { left, right ->
+            val byOrder = left.order.compareTo(right.order)
+            if (byOrder != 0) byOrder else left.sequence.compareTo(right.sequence)
+        }
     }
 
     fun visibleUnits(activity: Activity?): List<ScreenshotUnit> {
@@ -364,10 +734,18 @@ class ScreenshotSelectionManager private constructor() {
             if (derived != null) {
                 return derived
             }
-            findArticleWebView(decor)
+            if (isRealPostActivity(activity)) findArticleWebView(decor) else null
         } catch (ignored: Throwable) {
             null
         }
+    }
+
+    private fun isRealPostActivity(activity: Activity): Boolean {
+        val name = activity.javaClass.name
+        if (name == "com.max.xiaoheihe.module.webview.NativeWebActionActivity") return false
+        if (!name.startsWith("com.max.xiaoheihe.")) return false
+        if (name.endsWith(".WebNewsPostPageActivityV2")) return true
+        return POST_PAGE_MARKERS.any { name.contains(it) }
     }
 
     private fun findArticleWebView(decor: View): View? {
@@ -610,23 +988,77 @@ class ScreenshotSelectionManager private constructor() {
         if (unit == null) {
             return
         }
+        val identity = identify(unit.view, unit.comment, unit.idName)
+        val key = identity.key
         if (wantSelected) {
-            if (!selected.containsKey(unit.view)) {
-                selected[unit.view] = Selection(
-                    unit.view, unit.comment,
-                    signature(unit.view), adapterPositionOf(unit.view)
-                )
-                applyHighlight(unit.view, true)
-                notifyCount()
+            val existing = selected[key]
+            if (unit.comment && DEBUG) {
+                val source = when {
+                    key.startsWith("c:id:") -> "模型"
+                    key.startsWith("c:fields:") -> "字段"
+                    else -> "位置"
+                }
+                ScreenshotLog.i("截图评论标识 来源=$source pos=${identity.adapterPosition} 复用=${existing != null}")
             }
-        } else if (selected.remove(unit.view) != null) {
-            restoreForeground(unit.view)
+            if (existing != null) {
+                if (existing.view !== unit.view) {
+                    val previous = existing.view
+                    if (activeBindings[previous] == key) {
+                        restoreForeground(previous)
+                    }
+                    existing.view = unit.view
+                }
+                if (active) {
+                    bindSelectionView(existing, unit.view)
+                }
+                return
+            }
+            invalidatePendingCapture()
+            detachViewBinding(unit.view)
+            if (unit.comment) {
+                val snapshot = captureCommentSnapshot(unit.view)
+                if (snapshot != null && !snapshots.put(key, snapshot, resolveCommentDecor(unit.view))) {
+                    recycleQuietly(snapshot)
+                }
+            }
+            val selection = Selection(
+                unit.view, unit.comment, identity.signature, identity.adapterPosition
+            )
+            selection.key = key
+            selection.order = identity.order
+            selection.idName = identity.idName
+            selection.sequence = ++selectionSequence
+            selected[key] = selection
+            if (active) {
+                applyHighlight(unit.view, true, key)
+            }
             notifyCount()
+        } else {
+            if (selected.containsKey(key)) invalidatePendingCapture()
+            val removed = selected.remove(key)
+            if (removed != null) {
+                if (activeBindings[removed.view] == key) {
+                    restoreForeground(removed.view)
+                }
+                if (activeBindings[unit.view] == key) {
+                    restoreForeground(unit.view)
+                }
+                recycleQuietly(snapshots.remove(key))
+                notifyCount()
+            } else if (activeBindings[unit.view] != null) {
+                restoreForeground(unit.view)
+            }
         }
     }
 
     private fun clearSelectionInternal() {
+        invalidatePendingCapture()
+        for (view in ArrayList(originalForegrounds.keys)) {
+            restoreForeground(view)
+        }
+        activeBindings.clear()
         selected.clear()
+        snapshots.clear()
     }
 
     private fun notifyCount() {
@@ -641,13 +1073,24 @@ class ScreenshotSelectionManager private constructor() {
         }
     }
 
-    private fun applyHighlight(view: View, highlight: Boolean) {
+    private fun applyHighlight(view: View, highlight: Boolean, key: String = "") {
         try {
             if (highlight) {
-                if (!originalForegrounds.containsKey(view)) {
-                    originalForegrounds[view] = view.foreground
+                if (key.isNotEmpty() && activeBindings[view] == key
+                    && originalForegrounds.containsKey(view)
+                ) {
+                    return
                 }
+                if (originalForegrounds.containsKey(view)) {
+                    restoreForeground(view)
+                } else {
+                    activeBindings.remove(view)
+                }
+                originalForegrounds[view] = view.foreground
                 view.foreground = buildHighlight(view)
+                if (key.isNotEmpty()) {
+                    activeBindings[view] = key
+                }
             } else {
                 restoreForeground(view)
             }
@@ -659,12 +1102,135 @@ class ScreenshotSelectionManager private constructor() {
         if (view == null) {
             return
         }
+        activeBindings.remove(view)
         if (!originalForegrounds.containsKey(view)) {
             return
         }
         val original = originalForegrounds.remove(view)
         try {
             view.foreground = original
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun detachViewBinding(view: View?) {
+        if (view == null) {
+            return
+        }
+        activeBindings.remove(view)
+        restoreForeground(view)
+    }
+
+    private fun bindSelectionView(selection: Selection, view: View) {
+        if (selection.view !== view) {
+            val previous = selection.view
+            if (activeBindings[previous] == selection.key) {
+                restoreForeground(previous)
+            }
+            selection.view = view
+        }
+        if (!active) {
+            return
+        }
+        val boundKey = activeBindings[view]
+        if (boundKey != null && boundKey != selection.key) {
+            restoreForeground(view)
+        }
+        applyHighlight(view, true, selection.key)
+    }
+
+    private fun reclaimRecycledHighlights() {
+        val bindings = ArrayList(activeBindings.entries)
+        for ((view, key) in bindings) {
+            if (activeBindings[view] != key) {
+                continue
+            }
+            val selection = selected[key]
+            if (selection == null) {
+                restoreForeground(view)
+                continue
+            }
+            val valid = try {
+                view.isAttachedToWindow && view.width > 0 && view.parent != null
+                        && identify(view, selection.comment, selection.idName).key == key
+            } catch (ignored: Throwable) {
+                false
+            }
+            if (!valid) {
+                restoreForeground(view)
+            }
+        }
+    }
+
+    private fun reconcileVisibleBindings(activity: Activity) {
+        reclaimRecycledHighlights()
+        if (!active || selected.isEmpty()) {
+            return
+        }
+        val visible = Rect()
+        val bound = HashSet<String>()
+        for (unit in visibleUnits(activity)) {
+            if (unit.comment && (!unit.view.getGlobalVisibleRect(visible) || visible.isEmpty ||
+                    !hasVisibleAncestors(unit.view))) continue
+            val identity = identify(unit.view, unit.comment, unit.idName)
+            val selection = selected[identity.key] ?: continue
+            if (!bound.add(identity.key)) continue
+            if (selection.view !== unit.view
+                || activeBindings[unit.view] != selection.key
+            ) {
+                bindSelectionView(selection, unit.view)
+            }
+        }
+    }
+
+    private fun captureCommentSnapshot(view: View): Bitmap? {
+        if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) {
+            return null
+        }
+        val highlighted = originalForegrounds.containsKey(view)
+        val original = originalForegrounds[view]
+        if (highlighted) {
+            try {
+                view.foreground = original
+            } catch (ignored: Throwable) {
+            }
+        }
+        val cleanup = ScreenshotCleanupHelper()
+        var bitmap: Bitmap? = null
+        try {
+            cleanup.hideInside(view)
+            val background = ScreenshotRenderer.backgroundColor(view.context)
+            bitmap = ScreenshotRenderer.captureUnit(view, background, null)
+        } catch (ignored: Throwable) {
+            recycleQuietly(bitmap)
+            bitmap = null
+        } finally {
+            try {
+                cleanup.restore()
+            } catch (ignored: Throwable) {
+            }
+            if (highlighted) {
+                try {
+                    view.foreground = buildHighlight(view)
+                } catch (ignored: Throwable) {
+                }
+            }
+            try {
+                view.requestLayout()
+            } catch (ignored: Throwable) {
+            }
+        }
+        return bitmap
+    }
+
+    private fun recycleQuietly(bitmap: Bitmap?) {
+        if (bitmap == null) {
+            return
+        }
+        try {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
         } catch (ignored: Throwable) {
         }
     }
@@ -950,16 +1516,32 @@ class ScreenshotSelectionManager private constructor() {
     }
 
     class Selection(
-        val view: View,
+        var view: View,
         val comment: Boolean,
         val signature: String,
         val adapterPosition: Int = -1
-    )
+    ) {
+        internal var key: String = ""
+        internal var order: String = ""
+        internal var idName: String = ""
+        internal var sequence: Long = 0L
+    }
 
     interface Listener {
         fun onSelectionChanged(count: Int)
 
         fun onModeChanged(active: Boolean)
+    }
+
+    private class PendingCapture(
+        val epoch: Long,
+        val activity: WeakReference<Activity>,
+        val ordered: List<Selection>,
+        val cachedKeys: List<String>,
+        val callback: (List<Pair<View?, Bitmap?>>?) -> Unit
+    ) {
+        var finished: Boolean = false
+        var cancelled: Boolean = false
     }
 
     companion object {
@@ -977,6 +1559,15 @@ class ScreenshotSelectionManager private constructor() {
         private const val SIGNATURE_NODES = 400
 
         private const val SIGNATURE_CHARS = 400
+
+        private const val BINDING_SWEEP_MS = 80L
+
+        private val POST_PAGE_MARKERS = arrayOf(
+            "BasePostPageActivity",
+            "PostDetailActivity",
+            "PostPageActivity",
+            "LittleProgramPostPage"
+        )
 
         @JvmField
         @Volatile
@@ -1063,6 +1654,179 @@ class ScreenshotSelectionManager private constructor() {
             val name = view.javaClass.simpleName
             return name.contains("Scroller") || name.contains("RecyclerView")
                     || name.contains("ViewPager") || name.contains("ScrollView")
+        }
+
+        private data class SelectionIdentity(
+            val key: String,
+            val order: String,
+            val signature: String,
+            val adapterPosition: Int,
+            val idName: String
+        )
+
+        private fun postBodyKey(): String = "post:" + ScreenshotIds.POST_BODY
+
+        private fun commentKey(root: View, kind: String): String? {
+            var author = ""
+            var stamp = ""
+            var body = ""
+            val queue = ArrayDeque<View>()
+            queue.add(root)
+            var remaining = SIGNATURE_NODES - 1
+            while (queue.isNotEmpty()) {
+                val node = queue.removeFirst()
+                val name = ScreenshotIds.entryName(node)
+                if (node !== root && (name == ScreenshotIds.SUB_COMMENT_LIST ||
+                        node.javaClass.name == "com.max.xiaoheihe.view.SubCommentView")) continue
+                val tag = node.tag
+                if (tag != null && tag.javaClass.name == "com.max.basebbs.bean.BBSCommentObj") {
+                    val id = runCatching { tag.javaClass.getMethod("getCommentid").invoke(tag)?.toString() }.getOrNull()
+                    CommentSelectionIdentity.key(kind, id, "", "", "")?.let { return it }
+                }
+                if (node is TextView) {
+                    when (name) {
+                        "bbs_name", "tv_username", "tv_user_name" -> author = node.text.toString()
+                        "bbs_desc", "tv_time" -> if (stamp.isEmpty()) stamp = node.text.toString()
+                        ScreenshotIds.COMMENT_TEXT, "tv_sub_comment_content" -> body = node.text.toString()
+                    }
+                }
+                if (node is ViewGroup && remaining > 0) {
+                    val count = minOf(remaining, node.childCount)
+                    for (i in 0 until count) queue.add(node.getChildAt(i))
+                    remaining -= count
+                }
+            }
+            return CommentSelectionIdentity.key(kind, null, author, stamp, body)
+        }
+
+        private fun identify(view: View, comment: Boolean, idName: String): SelectionIdentity {
+            val stable = if (comment) commentKey(view, idName) else null
+            val sig = stable ?: signature(view)
+            val positions = recyclerPositions(view)
+            val nearest = if (positions.isNotEmpty()) positions[positions.size - 1] else adapterPositionOf(view)
+            if (!comment && idName == ScreenshotIds.POST_BODY) {
+                return SelectionIdentity(postBodyKey(), "0", sig, nearest, idName)
+            }
+            val path = if (positions.isEmpty()) structuralPath(view) else ""
+            val order = if (positions.isNotEmpty()) {
+                "1:" + positions.joinToString(".") { padded(it) }
+            } else {
+                "2:" + paddedPath(path)
+            }
+            val key = stable ?: if (positions.isNotEmpty()) {
+                (if (comment) "c:" else "u:") + idName + ":r:" +
+                    positions.joinToString(".") + ":s:" + sig
+            } else {
+                (if (comment) "c:" else "u:") + idName + ":s:" + sig + ":p:" + path
+            }
+            return SelectionIdentity(key, order, sig, nearest, idName)
+        }
+
+        private fun padded(value: Int): String = value.toString().padStart(8, '0')
+
+        private fun paddedPath(path: String): String {
+            if (path.isEmpty()) {
+                return ""
+            }
+            val parts = path.split('.')
+            val builder = StringBuilder()
+            for (i in parts.indices) {
+                if (i > 0) {
+                    builder.append('.')
+                }
+                builder.append(padded(parts[i].toIntOrNull() ?: 0))
+            }
+            return builder.toString()
+        }
+
+        private fun recyclerPositions(view: View): IntArray {
+            val reversed = ArrayList<Int>(4)
+            var child: View = view
+            var parent: ViewParent? = view.parent
+            var depth = 0
+            while (parent is View && depth++ < 24) {
+                val current = parent as View
+                if (isRecyclerLike(current)) {
+                    val position = recyclerPositionOf(current, child)
+                    if (position >= 0) {
+                        reversed.add(position)
+                    }
+                }
+                child = current
+                parent = current.parent
+            }
+            if (reversed.isEmpty()) {
+                return IntArray(0)
+            }
+            val result = IntArray(reversed.size)
+            for (i in reversed.indices) {
+                result[i] = reversed[reversed.size - 1 - i]
+            }
+            return result
+        }
+
+        private fun recyclerPositionOf(recycler: View, child: View): Int {
+            try {
+                val holder = recycler.javaClass
+                    .getMethod("getChildViewHolder", View::class.java)
+                    .invoke(recycler, child)
+                if (holder != null) {
+                    val methods = arrayOf(
+                        "getBindingAdapterPosition",
+                        "getAbsoluteAdapterPosition",
+                        "getAdapterPosition"
+                    )
+                    for (name in methods) {
+                        try {
+                            val position = holder.javaClass.getMethod(name).invoke(holder)
+                            if (position is Int && position >= 0) {
+                                return position
+                            }
+                        } catch (ignored: Throwable) {
+                        }
+                    }
+                }
+            } catch (ignored: Throwable) {
+            }
+            try {
+                val position = recycler.javaClass
+                    .getMethod("getChildAdapterPosition", View::class.java)
+                    .invoke(recycler, child)
+                if (position is Int && position >= 0) {
+                    return position
+                }
+            } catch (ignored: Throwable) {
+            }
+            return -1
+        }
+
+        private fun structuralPath(view: View): String {
+            val reversed = ArrayList<Int>(12)
+            var child: View = view
+            var depth = 0
+            while (depth++ < 32) {
+                val parent = child.parent as? ViewGroup ?: break
+                var index = -1
+                for (i in 0 until parent.childCount) {
+                    if (parent.getChildAt(i) === child) {
+                        index = i
+                        break
+                    }
+                }
+                if (index < 0) {
+                    break
+                }
+                reversed.add(index)
+                child = parent
+            }
+            val builder = StringBuilder()
+            for (i in reversed.indices.reversed()) {
+                if (builder.isNotEmpty()) {
+                    builder.append('.')
+                }
+                builder.append(reversed[i])
+            }
+            return builder.toString()
         }
 
         private fun signature(root: View): String {

@@ -184,6 +184,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
     const val KEY_IMAGE_CACHE_DIR = "image_cache_dir"
     const val KEY_COMMENT_AUTO_EXPAND = "comment_auto_expand"
     const val KEY_SCREENSHOT_SHARE_NO_SAVE = "screenshot_share_no_save"
+    const val KEY_SCREENSHOT_SPLIT_PAGES = "screenshot_split_pages"
     const val KEY_SCREENSHOT_WATERMARK_TEXT = "screenshot_watermark_text"
     const val KEY_SCREENSHOT_WATERMARK_LEFT = "screenshot_watermark_left"
     const val KEY_SCREENSHOT_QRCODE = "screenshot_qrcode"
@@ -322,6 +323,7 @@ class App : Application(), XposedServiceHelper.OnServiceListener {
             KEY_SCREENSHOT_ADD_WATERMARK to false,
             KEY_SCREENSHOT_WATERMARK_LEFT to false,
             KEY_SCREENSHOT_QRCODE to false,
+            KEY_SCREENSHOT_SPLIT_PAGES to false,
             KEY_SHARE_CARD_DECOR to false,
             KEY_SHARE_CARD_WATERMARK to false,
             KEY_SHARE_CARD_HIDE_LEVEL to false,

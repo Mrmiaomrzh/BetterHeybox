@@ -738,6 +738,7 @@ class MainModule private constructor(private val param: PackageParam) {
             App.KEY_VIDEO_DIR,
             App.KEY_VIDEO_TO_MP4,
             App.KEY_SCREENSHOT_ENABLED,
+            App.KEY_SCREENSHOT_SPLIT_PAGES,
             App.KEY_SCREENSHOT_HIDE_TAGS,
             App.KEY_SCREENSHOT_HIDE_TIMESTAMPS,
             App.KEY_SCREENSHOT_HIDE_ACTIONS,

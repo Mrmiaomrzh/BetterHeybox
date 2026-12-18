@@ -5545,6 +5545,8 @@ class SettingsEntryHook(private val module: MainModule) {
                             App.KEY_SCREENSHOT_WATERMARK_LEFT, false, false),
                     SwitchDef("截图附二维码", "底部附帖子/评论二维码、标题与来源",
                             App.KEY_SCREENSHOT_QRCODE, false, false),
+                    SwitchDef("超长截图自动分页", "保存到相册时每张约 12000 像素高，分享仍发送完整长图",
+                            App.KEY_SCREENSHOT_SPLIT_PAGES, false, false),
                     SwitchDef("截图分享不落相册", "截图选择分享时只写临时缓存，不保存到相册",
                             App.KEY_SCREENSHOT_SHARE_NO_SAVE, true, false),
                 )

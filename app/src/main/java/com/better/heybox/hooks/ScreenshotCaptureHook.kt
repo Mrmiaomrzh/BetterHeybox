@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -27,21 +28,27 @@ import com.better.heybox.App
 import com.better.heybox.HeyboxPrefs
 import com.better.heybox.MainModule
 import com.better.heybox.ThemeUtils
-import com.better.heybox.util.ScreenshotCleanupHelper
+import com.better.heybox.screenshot.CaptureSession
+import com.better.heybox.screenshot.CaptureProgress
+import com.better.heybox.screenshot.EntryActivityPolicy
+import com.better.heybox.screenshot.EntryAnchorPolicy
+import com.better.heybox.screenshot.EntryProbeState
+import com.better.heybox.screenshot.StreamSave
 import com.better.heybox.util.ScreenshotDecor
 import com.better.heybox.util.ScreenshotDecorResolver
 import com.better.heybox.util.ScreenshotExporter
 import com.better.heybox.util.ScreenshotIds
 import com.better.heybox.util.ScreenshotLog
+import com.better.heybox.util.ScreenshotPages
 import com.better.heybox.util.ScreenshotRenderer
 import com.better.heybox.util.ScreenshotSelectionManager
 import com.better.heybox.util.ScreenshotUnit
-import com.better.heybox.util.WebViewHider
 import java.lang.ref.WeakReference
-import java.util.ArrayDeque
 import java.lang.reflect.Method
+import java.io.File
 import kotlin.math.max
 import kotlin.math.min
+import com.better.heybox.util.isRecyclerView
 import com.better.heybox.util.showToast
 
 class ScreenshotCaptureHook(private val module: MainModule) {
@@ -49,39 +56,81 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var resumedActivity: WeakReference<Activity?> = WeakReference(null)
+    private var lifecycleToken = 0L
+    private var lifecycleSettled = false
+    private val activePageRoots = ArrayList<PageRoot>()
+
     private var barHost: WeakReference<Activity?> = WeakReference(null)
     private var entryButton: View? = null
     private var actionBar: LinearLayout? = null
     private var countView: TextView? = null
     private var postChip: TextView? = null
-    private var polling = false
     private var idsLogged = false
-    private var entrySuspendedUntil = 0L
 
     private var capturing = false
+    private var session: CaptureSession? = null
     private var modeListener: ScreenshotSelectionManager.Listener? = null
 
-    private val pollRunnable: Runnable = object : Runnable {
-        override fun run() {
-            if (!polling) {
-                return
-            }
-            val now = SystemClock.uptimeMillis()
-            if (now < entrySuspendedUntil) {
-                mainHandler.postDelayed(this, min(80L, entrySuspendedUntil - now))
-                return
-            }
-            val activity = resumedActivity.get()
-            if (activity == null || activity.isFinishing) {
-                polling = false
-                return
-            }
-            try {
-                refreshEntry(activity)
-            } catch (throwable: Throwable) {
-                module.logd(Log.DEBUG, TAG, "截图入口刷新失败: $throwable")
-            }
-            mainHandler.postDelayed(this, POLL_INTERVAL_MS)
+    @Volatile
+    private var captureCancelled = false
+    @Volatile
+    private var captureSeq = 0
+    private var capturePhase = PHASE_IDLE
+    private var captureActivity: WeakReference<Activity?> = WeakReference(null)
+    private var captureContext: Context? = null
+    private var captureShare = false
+    private var captureSource = SOURCE_SELECTION
+    private var captureDecor: ScreenshotDecor? = null
+    private var captureBackground = 0
+    private var captureRequestAt = 0L
+    private var captureSessionAt = 0L
+    private var captureEncodeAt = 0L
+    private var progress: CaptureProgress? = null
+    private val progressLock = Any()
+    private var progressPostPending = false
+    private var progressLastPostAt = 0L
+    private var pendingStage = ""
+    private var pendingDone = 0
+    private var pendingTotal = 0
+    private val entryProbe = EntryProbeState()
+    private var probeScheduled = false
+    private var probeScheduledGeneration = 0
+    private var probeScheduledAt = 0L
+    private var observedDecor: WeakReference<View?> = WeakReference(null)
+    private val watchedAnchors = ArrayList<WeakReference<View>>()
+    private val anchorWatcher = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {}
+        override fun onViewDetachedFromWindow(view: View) {
+            mainHandler.post { onAnchorDetached(view) }
+        }
+    }
+    private val entryButtonWatcher = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {}
+        override fun onViewDetachedFromWindow(view: View) {
+            mainHandler.post { onEntryButtonDetached(view) }
+        }
+    }
+
+    private val probeRunnable = Runnable {
+        if (!probeScheduled) return@Runnable
+        val generation = probeScheduledGeneration
+        probeScheduled = false
+        probeScheduledAt = 0L
+        if (generation != entryProbe.generation) return@Runnable
+        try {
+            runProbe(generation)
+        } catch (throwable: Throwable) {
+            module.logd(Log.WARN, TAG, "截图入口探测异常: $throwable")
+            stopEntryProbe("probe-error")
+        }
+    }
+
+    private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        try {
+            onLayoutHint()
+        } catch (throwable: Throwable) {
+            module.logd(Log.WARN, TAG, "截图入口布局监听异常: $throwable")
+            stopEntryProbe("layout-error")
         }
     }
 
@@ -104,6 +153,13 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         modeListener = listener
         ScreenshotSelectionManager.get().addListener(listener)
         try {
+            ScreenshotPageEvents.install(module, classLoader) { activity, root, active ->
+                onPageEvent(activity, root, active)
+            }
+        } catch (throwable: Throwable) {
+            module.logd(Log.WARN, TAG, "截图页面事件安装失败: $throwable")
+        }
+        try {
             hookActivityLifecycle()
             module.logd(Log.INFO, TAG, "截图捕获已安装")
         } catch (throwable: Throwable) {
@@ -115,21 +171,27 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     private fun hookActivityLifecycle() {
         val onResume = Activity::class.java.getDeclaredMethod("onResume")
         module.hook(onResume).intercept { chain ->
-            val result = chain.proceed()
             val self = chain.instanceOrNull
-            if (self is Activity) {
-                val activity = self
-                mainHandler.post {
-                    try {
-                        val decor: View? = activity.window?.decorView
-                        if (decor != null) {
-                            decor.postOnAnimation { refreshFor(activity) }
-                        } else {
-                            refreshFor(activity)
-                        }
-                    } catch (throwable: Throwable) {
-                        module.logd(Log.DEBUG, TAG, "截图入口延迟刷新失败: $throwable")
-                    }
+            val activity = self as? Activity
+            if (activity == null) {
+                return@intercept chain.proceed()
+            }
+            val token = ++lifecycleToken
+            lifecycleSettled = false
+            resumedActivity = WeakReference(activity)
+            val result = chain.proceed()
+            if (token == lifecycleToken && resumedActivity.get() === activity
+                && !activity.isFinishing && !activity.isDestroyed
+            ) {
+                lifecycleSettled = true
+                if (entryProbe.recoveryUsed) {
+                    entryProbe.resetRecoveryBudget()
+                    probeLog("截图入口恢复预算重置 reason=activity-resumed")
+                }
+                try {
+                    refreshFor(activity)
+                } catch (throwable: Throwable) {
+                    module.logd(Log.DEBUG, TAG, "截图入口首次刷新失败: $throwable")
                 }
             }
             result
@@ -137,9 +199,17 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         val onPause = Activity::class.java.getDeclaredMethod("onPause")
         module.hook(onPause).intercept { chain ->
             val self = chain.instanceOrNull
-            if (self is Activity) {
+            if (self is Activity && resumedActivity.get() === self) {
                 val activity = self
-                mainHandler.post { onPaused(activity) }
+                lifecycleToken++
+                lifecycleSettled = false
+                resumedActivity = WeakReference(null)
+                stopEntryProbe("activity-pausing")
+                try {
+                    onPaused(activity)
+                } catch (throwable: Throwable) {
+                    module.logd(Log.WARN, TAG, "宿主页面暂停清理失败: $throwable")
+                }
             }
             chain.proceed()
         }
@@ -150,6 +220,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                 val self = chain.instanceOrNull
                 if (self is Activity) {
                     val activity = self
+                    if (session?.activity === activity) {
+                        session?.cancel()
+                        return@intercept null
+                    }
                     if (resumedActivity.get() === activity
                         && ScreenshotSelectionManager.get().isActive()
                     ) {
@@ -182,47 +256,345 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     }
 
     private fun onPaused(activity: Activity) {
-        if (!isTarget(activity)) {
-            return
+        if (capturing && captureActivity.get() === activity) {
+            module.logd(Log.INFO, TAG, "宿主页面暂停，取消进行中的截图")
+            cancelCapture()
         }
-        if (resumedActivity.get() !== activity) {
-            return
-        }
-        polling = false
-        mainHandler.removeCallbacks(pollRunnable)
+        stopEntryProbe("activity-paused")
         if (ScreenshotSelectionManager.get().isActive()) {
             ScreenshotSelectionManager.get().exit()
         }
         removeActionBar()
         removeEntryButton()
+        clearPageRoots(activity)
     }
 
     private fun refreshFor(activity: Activity) {
-        if (!isTarget(activity)) {
-            return
+        if (resumedActivity.get() !== activity || !lifecycleSettled) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        refreshEntry(activity)
+    }
+
+    private fun attachLayoutObserver(activity: Activity) {
+        val decor: View? = try {
+            activity.window?.decorView
+        } catch (throwable: Throwable) {
+            null
         }
-        resumedActivity = WeakReference(activity)
-        verifyIdsOnce(activity)
-        polling = true
-        entrySuspendedUntil = SystemClock.uptimeMillis() + RESUME_SETTLE_MS
-        mainHandler.removeCallbacks(pollRunnable)
-        mainHandler.post(pollRunnable)
+        val previous = observedDecor.get()
+        if (previous != null && previous !== decor) detachLayoutObserver()
+        if (decor == null || observedDecor.get() === decor) return
+        detachLayoutObserver()
+        try {
+            decor.viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+            observedDecor = WeakReference(decor)
+        } catch (throwable: Throwable) {
+            module.logd(Log.DEBUG, TAG, "截图入口布局监听注册失败: $throwable")
+        }
+    }
+
+    private fun detachLayoutObserver() {
+        val decor = observedDecor.get()
+        observedDecor = WeakReference(null)
+        if (decor == null) return
+        try {
+            val observer = decor.viewTreeObserver
+            if (observer.isAlive) observer.removeOnGlobalLayoutListener(layoutListener)
+        } catch (throwable: Throwable) {
+            module.logd(Log.DEBUG, TAG, "截图入口布局监听移除失败: $throwable")
+        }
     }
 
     private fun refreshEntry(activity: Activity) {
+        if (resumedActivity.get() !== activity || !lifecycleSettled) return
+        if (activity.isFinishing || activity.isDestroyed) return
         if (capturing) {
+            stopEntryProbe("capturing")
             removeEntryButton()
             return
         }
         if (ScreenshotSelectionManager.get().isActive()) {
+            stopEntryProbe("selection-mode")
             removeEntryButton()
             ensureActionBar()
             return
         }
-        if (hasTargets(activity)) {
-            ensureEntryButton(activity)
-        } else {
+        if (!isEligibleActivity(activity)) {
+            stopEntryProbe("not-eligible")
             removeEntryButton()
+            return
+        }
+        if (entryProbe.mode == EntryProbeState.Mode.EXHAUSTED) {
+            if (!entryProbe.recoveryUsed) attachLayoutObserver(activity)
+            return
+        }
+        if (entryProbe.mode == EntryProbeState.Mode.FOUND && entryButton != null) return
+        if (entryProbe.isSearching) return
+        beginEntryProbe(activity, "refresh")
+    }
+
+    private class PageRoot(sourceActivity: Activity, sourceRoot: View) {
+        val activity = WeakReference(sourceActivity)
+        val root = WeakReference(sourceRoot)
+    }
+
+    private class EntryTarget(val body: View?, val comments: List<View>, val anchors: List<View>)
+
+    private fun onPageEvent(activity: Activity, root: View, active: Boolean) {
+        if (active) {
+            if (resumedActivity.get() !== activity) return
+            val targetPage = isTargetActivity(activity)
+            val firstSharedRoot = !targetPage && activeRootsFor(activity).isEmpty()
+            if (firstSharedRoot && (entryProbe.recoveryUsed || entryProbe.mode == EntryProbeState.Mode.EXHAUSTED)) {
+                stopEntryProbe("new-shared-page")
+                entryProbe.resetRecoveryBudget()
+                probeLog("截图入口恢复预算重置 reason=new-shared-page")
+            }
+            if (!addPageRoot(activity, root)) return
+            probeLog("截图入口页面事件 active root=" + describe(root) + " roots=" + activePageRoots.size)
+            if (!lifecycleSettled || capturing || ScreenshotSelectionManager.get().isActive()) return
+            if (activity.isFinishing || activity.isDestroyed) return
+            if (entryProbe.mode == EntryProbeState.Mode.EXHAUSTED) return
+            if (entryProbe.isSearching) return
+            if (entryProbe.mode == EntryProbeState.Mode.FOUND && entryButton != null) return
+            beginEntryProbe(activity, "page-root-active")
+            return
+        }
+        if (!removePageRoot(activity, root)) return
+        probeLog("截图入口页面事件 inactive root=" + describe(root) + " roots=" + activePageRoots.size)
+        if (resumedActivity.get() !== activity || !lifecycleSettled) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        stopEntryProbe("page-root-inactive")
+        if (capturing && captureActivity.get() === activity) cancelCapture()
+        if (ScreenshotSelectionManager.get().isActive()) ScreenshotSelectionManager.get().exit()
+        removeActionBar()
+        removeEntryButton()
+        refreshEntry(activity)
+    }
+
+    private fun addPageRoot(activity: Activity, root: View): Boolean {
+        pruneActiveRoots()
+        if (activePageRoots.any { it.activity.get() === activity && it.root.get() === root }) return false
+        activePageRoots.add(PageRoot(activity, root))
+        return true
+    }
+
+    private fun removePageRoot(activity: Activity, root: View): Boolean {
+        pruneActiveRoots()
+        return activePageRoots.removeAll { it.activity.get() === activity && it.root.get() === root }
+    }
+
+    private fun pruneActiveRoots() {
+        val iterator = activePageRoots.iterator()
+        while (iterator.hasNext()) {
+            val page = iterator.next()
+            if (page.activity.get() == null || page.root.get() == null) iterator.remove()
+        }
+    }
+
+    private fun activeRootsFor(activity: Activity): List<View> {
+        pruneActiveRoots()
+        val roots = ArrayList<View>()
+        for (page in activePageRoots) {
+            if (page.activity.get() !== activity) continue
+            val root = page.root.get() ?: continue
+            roots.add(root)
+        }
+        return roots
+    }
+
+    private fun clearPageRoots(activity: Activity) {
+        pruneActiveRoots()
+        activePageRoots.removeAll { it.activity.get() === activity }
+    }
+
+    private fun isHostActivity(activity: Activity): Boolean {
+        return try {
+            activity.packageName == MainModule.TARGET_PKG
+        } catch (throwable: Throwable) {
+            false
+        }
+    }
+
+    private fun superClassNames(activity: Activity): List<String> {
+        val names = ArrayList<String>()
+        var type: Class<*>? = activity.javaClass.superclass
+        while (type != null && type != Any::class.java && names.size < 64) {
+            names.add(type.name)
+            type = type.superclass
+        }
+        return names
+    }
+
+    private fun isTargetActivity(activity: Activity): Boolean {
+        return try {
+            isHostActivity(activity) && EntryActivityPolicy.isTarget(activity.javaClass.name, superClassNames(activity))
+        } catch (throwable: Throwable) {
+            false
+        }
+    }
+
+    private fun isEligibleActivity(activity: Activity): Boolean {
+        if (!isHostActivity(activity)) return false
+        val className = activity.javaClass.name
+        val supers = superClassNames(activity)
+        if (EntryActivityPolicy.isDeniedActivity(className, supers)) return false
+        if (EntryActivityPolicy.isTarget(className, supers)) return true
+        return activeRootsFor(activity).isNotEmpty()
+    }
+
+    private fun probeLog(message: String) {
+        if (ScreenshotSelectionManager.get().isDebug()) ScreenshotLog.i(message)
+        else module.logd(Log.DEBUG, TAG, message)
+    }
+
+    private fun scheduleProbeAt(generation: Int, targetAtMs: Long) {
+        mainHandler.removeCallbacks(probeRunnable)
+        probeScheduled = true
+        probeScheduledGeneration = generation
+        probeScheduledAt = targetAtMs
+        mainHandler.postDelayed(probeRunnable, max(0L, targetAtMs - SystemClock.uptimeMillis()))
+    }
+
+    private fun scheduleProbeIfEarlier(generation: Int, targetAtMs: Long) {
+        if (generation != entryProbe.generation || !entryProbe.isSearching) return
+        if (probeScheduled && probeScheduledGeneration == generation && probeScheduledAt <= targetAtMs) return
+        scheduleProbeAt(generation, targetAtMs)
+    }
+
+    private fun onLayoutHint() {
+        val activity = resumedActivity.get() ?: return
+        if (!lifecycleSettled || activity.isFinishing || activity.isDestroyed) return
+        if (capturing || ScreenshotSelectionManager.get().isActive()) return
+        val now = SystemClock.uptimeMillis()
+        if (entryProbe.mode == EntryProbeState.Mode.EXHAUSTED) {
+            if (!isEligibleActivity(activity) || entryProbe.recoveryUsed) {
+                detachLayoutObserver()
+                return
+            }
+            val step = entryProbe.recoverAfterExhausted(now)
+            if (step == null) {
+                detachLayoutObserver()
+                return
+            }
+            scheduleProbeAt(entryProbe.generation, now + step.delayMs)
+            probeLog("截图入口探测耗尽后恢复 reason=host-layout activity=${activity.javaClass.name}" +
+                " generation=${entryProbe.generation} delay=${step.delayMs}ms recoveryUsed=${entryProbe.recoveryUsed}")
+            return
+        }
+        val generation = entryProbe.generation
+        if (!entryProbe.isSearching) return
+        val step = entryProbe.onLayout(generation, now)
+        when (step.action) {
+            EntryProbeState.Action.SCAN_NOW -> scheduleProbeIfEarlier(generation, now)
+            EntryProbeState.Action.SCHEDULE -> scheduleProbeIfEarlier(generation, now + step.delayMs)
+            EntryProbeState.Action.STOP -> finishProbeExhausted(activity, now, "layout-timeout")
+            else -> {}
+        }
+    }
+
+    private fun finishProbeExhausted(activity: Activity, now: Long, via: String) {
+        val canRecover = entryProbe.canRecoverAfterExhausted
+        probeLog("截图入口探测耗尽 reason=$via attempts=${entryProbe.attempts} scans=${entryProbe.totalScans}" +
+            " elapsed=${now - entryProbe.startedAtMs}ms layoutRecovery=$canRecover recoveryUsed=${entryProbe.recoveryUsed}")
+        stopEntryProbe("exhausted", preserveExhausted = true)
+        if (!canRecover) return
+        if (resumedActivity.get() !== activity || !lifecycleSettled) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (capturing || ScreenshotSelectionManager.get().isActive()) return
+        if (!isEligibleActivity(activity)) return
+        attachLayoutObserver(activity)
+        probeLog("截图入口等待宿主容器布局恢复一次 activity=${activity.javaClass.name}" +
+            " generation=${entryProbe.generation}")
+    }
+
+    private fun beginEntryProbe(activity: Activity, reason: String) {
+        if (resumedActivity.get() !== activity || !lifecycleSettled) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (capturing || ScreenshotSelectionManager.get().isActive()) return
+        if (!isEligibleActivity(activity)) {
+            stopEntryProbe("not-eligible")
+            removeEntryButton()
+            return
+        }
+        verifyIdsOnce(activity)
+        stopEntryProbe("restart:$reason")
+        removeEntryButton()
+        val now = SystemClock.uptimeMillis()
+        val step = entryProbe.begin(now)
+        scheduleProbeAt(entryProbe.generation, now + step.delayMs)
+        attachLayoutObserver(activity)
+        probeLog("截图入口探测开始 reason=$reason activity=${activity.javaClass.name}" +
+            " generation=${entryProbe.generation} initial=${step.delayMs}ms attemptsMax=${entryProbe.maxAttempts}" +
+            " timeout=${entryProbe.timeoutMs}ms")
+    }
+
+    private fun stopEntryProbe(reason: String, preserveExhausted: Boolean = false) {
+        val wasSearching = entryProbe.isSearching
+        val attempts = entryProbe.attempts
+        val scans = entryProbe.totalScans
+        val startedAt = entryProbe.startedAtMs
+        mainHandler.removeCallbacks(probeRunnable)
+        probeScheduled = false
+        probeScheduledAt = 0L
+        if (wasSearching) {
+            probeLog("截图入口探测停止 reason=$reason attempts=$attempts scans=$scans" +
+                " elapsed=${SystemClock.uptimeMillis() - startedAt}ms")
+        }
+        if (preserveExhausted && entryProbe.mode == EntryProbeState.Mode.EXHAUSTED) {
+            entryProbe.invalidatePendingAtExhausted()
+        } else {
+            entryProbe.invalidate()
+        }
+        detachLayoutObserver()
+        detachAnchorWatchers()
+    }
+
+    private fun runProbe(generation: Int) {
+        if (generation != entryProbe.generation || !entryProbe.isSearching) return
+        val activity = resumedActivity.get()
+        if (activity == null || !lifecycleSettled || activity.isFinishing || activity.isDestroyed) {
+            stopEntryProbe("stale-page")
+            return
+        }
+        if (capturing || ScreenshotSelectionManager.get().isActive()) {
+            stopEntryProbe("ui-active")
+            return
+        }
+        if (!isEligibleActivity(activity)) {
+            removeEntryButton()
+            stopEntryProbe("not-eligible")
+            return
+        }
+        val hit = try {
+            findEntryTargets(activity)
+        } catch (throwable: Throwable) {
+            module.logd(Log.DEBUG, TAG, "截图入口查找目标失败: $throwable")
+            null
+        }
+        val now = SystemClock.uptimeMillis()
+        val step = entryProbe.onScan(generation, now, hit != null)
+        when (step.action) {
+            EntryProbeState.Action.SCHEDULE -> {
+                probeLog("截图入口探测扫描 attempt=${entryProbe.attempts}/${entryProbe.maxAttempts}" +
+                    " totalScans=${entryProbe.totalScans} found=false next=${step.delayMs}ms mode=${entryProbe.mode}")
+                scheduleProbeAt(generation, now + step.delayMs)
+            }
+            EntryProbeState.Action.FOUND -> {
+                detachLayoutObserver()
+                val target = hit!!
+                val attached = ensureEntryButton(activity)
+                if (attached) {
+                    attachAnchorWatchers(target.anchors)
+                    probeLog("截图入口探测命中 attempt=${entryProbe.attempts} totalScans=${entryProbe.totalScans}" +
+                        " body=${describe(target.body)} comments=${target.comments.size} stableAnchors=${target.anchors.size}")
+                } else {
+                    stopEntryProbe("entry-attach-failed")
+                    module.logd(Log.WARN, TAG, "截图入口按钮挂载失败 activity=${activity.javaClass.name}")
+                }
+            }
+            EntryProbeState.Action.STOP -> finishProbeExhausted(activity, now, "scan")
+            else -> {}
         }
     }
 
@@ -246,20 +618,122 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         showActionBar(activity)
     }
 
-    private fun hasTargets(activity: Activity): Boolean {
-        if (activity.window == null) {
-            return false
+    private fun isWithinScope(view: View, root: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === root) return true
+            current = current.parent as? View
         }
-        val decor: View = activity.window!!.decorView
-        val body = ScreenshotSelectionManager.get().findPostBody(activity)
-        val comment = matchesCommentBlock(decor, activity)
-        val targets = body != null || comment
-        if (targets && ScreenshotSelectionManager.get().isDebug()) {
-            ScreenshotLog.i("截图诊断 入口判定 正文=" + describe(body)
-                        + " 评论块=" + comment + " activity=" + activity.javaClass.simpleName
-            )
+        return false
+    }
+
+    private fun findEntryTargets(activity: Activity): EntryTarget? {
+        val decor = try {
+            activity.window?.decorView
+        } catch (throwable: Throwable) {
+            null
         }
-        return targets
+        if (decor == null) return null
+        pruneActiveRoots()
+        val scopes = if (isTargetActivity(activity)) listOf(decor) else activeRootsFor(activity)
+        if (scopes.isEmpty()) return null
+        val comments = ArrayList<View>()
+        val commentId = try {
+            ScreenshotIds.id(activity, ScreenshotIds.COMMENT_BLOCK)
+        } catch (throwable: Throwable) {
+            0
+        }
+        if (commentId != 0) {
+            for (scope in scopes) {
+                val block = ScreenshotIds.findDescendantById(scope, commentId)
+                if (block != null && block.isShown && block.height > 100 && comments.none { it === block }) {
+                    comments.add(block)
+                }
+            }
+        }
+        val body = try {
+            ScreenshotSelectionManager.get().findPostBody(activity)
+        } catch (throwable: Throwable) {
+            module.logd(Log.DEBUG, TAG, "截图入口正文查找失败: $throwable")
+            null
+        }
+        val scopedBody = if (body != null && body.isAttachedToWindow && scopes.any { isWithinScope(body, it) }) body else null
+        if (scopedBody == null && comments.isEmpty()) return null
+        val anchors = ArrayList<View>()
+        for (scope in scopes) {
+            if (anchors.none { it === scope }) anchors.add(scope)
+        }
+        fun addStableAnchor(target: View) {
+            for (scope in scopes) {
+                val chain = ancestorsWithin(target, scope)
+                if (chain.isEmpty()) continue
+                val stable = EntryAnchorPolicy.stableAnchor(scope, chain) { isRecyclerView(it) }
+                if (anchors.none { it === stable }) anchors.add(stable)
+            }
+        }
+        for (comment in comments) addStableAnchor(comment)
+        if (scopedBody != null) addStableAnchor(scopedBody)
+        return EntryTarget(scopedBody, comments, anchors)
+    }
+
+    private fun ancestorsWithin(view: View, scope: View): List<View> {
+        val chain = ArrayList<View>()
+        var current: View? = view
+        while (current != null) {
+            chain.add(current)
+            if (current === scope) return chain
+            current = current.parent as? View
+        }
+        return emptyList()
+    }
+
+    private fun attachAnchorWatchers(anchors: List<View>) {
+        detachAnchorWatchers()
+        for (anchor in anchors) {
+            try {
+                anchor.addOnAttachStateChangeListener(anchorWatcher)
+                watchedAnchors.add(WeakReference(anchor))
+            } catch (throwable: Throwable) {
+                module.logd(Log.DEBUG, TAG, "截图入口锚点监听注册失败: $throwable")
+            }
+        }
+    }
+
+    private fun detachAnchorWatchers() {
+        if (watchedAnchors.isEmpty()) return
+        for (reference in watchedAnchors) {
+            val anchor = reference.get() ?: continue
+            try {
+                anchor.removeOnAttachStateChangeListener(anchorWatcher)
+            } catch (_: Throwable) {
+            }
+        }
+        watchedAnchors.clear()
+    }
+
+    private fun onAnchorDetached(view: View) {
+        if (watchedAnchors.none { it.get() === view }) return
+        val activity = resumedActivity.get() ?: return
+        if (!lifecycleSettled || capturing || ScreenshotSelectionManager.get().isActive()) return
+        if (entryProbe.mode != EntryProbeState.Mode.FOUND || entryButton == null) return
+        if (!isEligibleActivity(activity)) return
+        probeLog("截图入口失效 reason=anchor-detached anchor=${describe(view)}")
+        beginEntryProbe(activity, "anchor-detached")
+    }
+
+    private fun onEntryButtonDetached(view: View) {
+        if (entryButton !== view) return
+        entryButton = null
+        try {
+            view.removeOnAttachStateChangeListener(entryButtonWatcher)
+        } catch (_: Throwable) {
+        }
+        ScreenshotSelectionManager.get().unignore(view)
+        val activity = resumedActivity.get() ?: return
+        if (!lifecycleSettled || capturing || ScreenshotSelectionManager.get().isActive()) return
+        if (entryProbe.mode != EntryProbeState.Mode.FOUND || !isEligibleActivity(activity)) return
+        probeLog("截图入口失效 reason=entry-button-detached button=${describe(view)}")
+        beginEntryProbe(activity, "entry-button-detached")
     }
 
     private fun describe(view: View?): String {
@@ -270,19 +744,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                 "(w=" + view.width + ",h=" + view.height + ")"
     }
 
-    private fun matchesCommentBlock(decor: View, context: Context): Boolean {
-        val id = ScreenshotIds.id(context, ScreenshotIds.COMMENT_BLOCK)
-        if (id == 0) {
-            return false
-        }
-        val block = ScreenshotIds.findDescendantById(decor, id)
-        return block != null && block.isShown && block.height > 100
-    }
-
-    private fun ensureEntryButton(activity: Activity) {
-        val content = contentOf(activity) ?: return
+    private fun ensureEntryButton(activity: Activity): Boolean {
+        val content = contentOf(activity) ?: return false
         if (entryButton != null && entryButton!!.parent === content) {
-            return
+            return true
         }
         removeEntryButton()
         val context: Context = activity
@@ -334,11 +799,22 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         }
         try {
             content.addView(button, params)
+            button.addOnAttachStateChangeListener(entryButtonWatcher)
             entryButton = button
             ScreenshotSelectionManager.get().ignore(button)
             animateIn(button, ThemeUtils.dp(context, 10f), 0.92f)
+            return true
         } catch (throwable: Throwable) {
             module.logd(Log.DEBUG, TAG, "截图入口按钮添加失败: $throwable")
+            if (entryButton === button) {
+                removeEntryButton()
+            } else {
+                try {
+                    content.removeView(button)
+                } catch (_: Throwable) {
+                }
+            }
+            return false
         }
     }
 
@@ -346,6 +822,10 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         val button = entryButton
         entryButton = null
         if (button != null) {
+            try {
+                button.removeOnAttachStateChangeListener(entryButtonWatcher)
+            } catch (_: Throwable) {
+            }
             ScreenshotSelectionManager.get().unignore(button)
         }
         animateOut(button)
@@ -365,6 +845,9 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             return
         }
         barHost = WeakReference(activity)
+        if (HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_QRCODE, false)) {
+            ScreenshotDecorResolver.warmUp(activity)
+        }
         ScreenshotSelectionManager.get().logBodySearch(activity)
     }
 
@@ -379,12 +862,14 @@ class ScreenshotCaptureHook(private val module: MainModule) {
                 return
             }
             barHost = WeakReference(activity)
+            stopEntryProbe("selection-mode")
             removeEntryButton()
             showActionBar(activity)
         } else {
             removeActionBar()
+            if (capturing) return
             val activity = resumedActivity.get()
-            if (activity != null && !activity.isFinishing) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 refreshEntry(activity)
             }
         }
@@ -581,358 +1066,469 @@ class ScreenshotCaptureHook(private val module: MainModule) {
 
     private fun requestCapture(share: Boolean) {
         val activity = barHost.get() ?: return
-        if (activity.isFinishing) {
-            return
-        }
+        if (capturing || activity.isFinishing || activity.isDestroyed) return
         val manager = ScreenshotSelectionManager.get()
-        val selections = manager.orderedValidSelections()
         val wanted = manager.count()
-        if (selections.isEmpty()) {
-            toast(activity, "请先选择要截图的贴文或留言")
-            return
-        }
-        val units = ArrayList<View>()
-        for (selection in selections) {
-            units.add(selection.view)
-        }
-        if (manager.isDebug()) {
-            for (i in selections.indices) {
-                val selection = selections[i]
-                val unit = selection.view
-                ScreenshotLog.i("截图诊断 选择[$i] pos="
-                            + selection.adapterPosition + " w=" + unit.width
-                            + " h=" + unit.height + " 在窗口内=" + isMostlyOnScreen(unit)
-                )
-            }
-            ScreenshotLog.i("截图诊断 选择汇总 选中=$wanted 有效=${selections.size}")
-        }
-        manager.exit()
-
-        val folded = ScreenshotRenderer.expandFoldedTexts(units)
-        var hasWebView = false
-        for (unit in units) {
-            if (ScreenshotSelectionManager.isWebView(unit)) {
-                hasWebView = true
-                break
-            }
-        }
-        if (folded.clicked || hasWebView) {
-            mainHandler.postDelayed(
-                { finishCapture(activity, units, wanted, share, folded) },
-                if (folded.clicked) 400L else 260L
-            )
-        } else {
-            finishCapture(activity, units, wanted, share, folded)
+        if (wanted == 0) return toast(activity, "请先选择要截图的贴文或留言")
+        val requestAt = SystemClock.uptimeMillis()
+        val decor = resolveDecor(activity) { manager.selectedCommentDecor() }
+        if (capturing) return
+        val token = startCaptureRun(activity, share, SOURCE_SELECTION, decor, requestAt)
+        capturePhase = PHASE_READING
+        showProgress(token, activity)
+        manager.takeCaptureEntriesAsync { entries ->
+            onEntriesReady(token, activity, entries, wanted)
         }
     }
 
-    private fun finishCapture(
-        activity: Activity, units: List<View>, wanted: Int,
-        share: Boolean, folded: ScreenshotRenderer.FoldedText
-    ) {
+    private fun startCaptureRun(
+        activity: Activity, share: Boolean, source: Int, decor: ScreenshotDecor?, requestAt: Long
+    ): Int {
+        val token = ++captureSeq
         capturing = true
+        captureCancelled = false
+        capturePhase = PHASE_READING
+        captureActivity = WeakReference(activity)
+        captureContext = activity.applicationContext
+        captureShare = share
+        captureSource = source
+        captureDecor = decor
+        captureBackground = ScreenshotRenderer.backgroundColor(activity)
+        captureRequestAt = requestAt
+        captureSessionAt = 0L
+        captureEncodeAt = 0L
+        session = null
+        synchronized(progressLock) {
+            progressPostPending = false
+            progressLastPostAt = 0L
+            pendingStage = "正在准备截图"
+            pendingDone = 0
+            pendingTotal = 0
+        }
+        stopEntryProbe("capture-start")
         removeEntryButton()
         PostImageSaveButtonHook.suspendForCapture()
         ArchiveSaveHook.suspendForCapture()
-        captureUnitsAsync(activity, units) { image ->
-            capturing = false
-            PostImageSaveButtonHook.resumeAfterCapture()
-            ArchiveSaveHook.resumeAfterCapture()
-            folded.restore()
-            if (image == null) {
-                toast(activity, "没有可截图的内容")
-                return@captureUnitsAsync
+        return token
+    }
+
+    private fun showProgress(token: Int, activity: Activity) {
+        val created = CaptureProgress(module, activity) { onProgressCancel(token) }
+        progress = created
+        try {
+            created.show()
+        } catch (throwable: Throwable) {
+            module.logd(Log.WARN, TAG, "截图进度窗口显示失败: $throwable")
+        }
+    }
+
+    private fun onProgressCancel(token: Int) {
+        if (token != captureSeq || !capturing) return
+        module.logd(Log.INFO, TAG, "用户点击取消长截图 phase=$capturePhase")
+        cancelCapture()
+    }
+
+    private fun dismissProgress() {
+        val current = progress
+        progress = null
+        synchronized(progressLock) { progressPostPending = false }
+        if (current != null) {
+            try {
+                current.dismiss()
+            } catch (throwable: Throwable) {
+                module.logd(Log.DEBUG, TAG, "截图进度窗口关闭失败: $throwable")
             }
-            if (wanted > units.size) {
-                toast(
-                    activity, "已选择 " + wanted + " 项，其中 " + (wanted - units.size)
-                            + " 项已划出屏幕，未包含在截图中"
+        }
+    }
+
+    private fun offerProgress(token: Int, stage: String, done: Int, total: Int) {
+        if (token != captureSeq || !capturing) return
+        val now = SystemClock.uptimeMillis()
+        synchronized(progressLock) {
+            pendingStage = stage
+            pendingDone = done
+            pendingTotal = total
+            if (progressPostPending) return
+            if (done < total && now - progressLastPostAt < PROGRESS_INTERVAL_MS) return
+            progressPostPending = true
+            progressLastPostAt = now
+        }
+        mainHandler.post { flushProgress(token) }
+    }
+
+    private fun flushProgress(token: Int) {
+        val stage: String
+        val done: Int
+        val total: Int
+        synchronized(progressLock) {
+            progressPostPending = false
+            stage = pendingStage
+            done = pendingDone
+            total = pendingTotal
+        }
+        if (token != captureSeq || !capturing) return
+        progress?.update(stage, done, total)
+    }
+
+    private fun onEntriesReady(
+        token: Int, activity: Activity, entries: List<Pair<View?, Bitmap?>>?, wanted: Int
+    ) {
+        if (token != captureSeq || !capturing) {
+            entries?.forEach { it.second?.recycle() }
+            return
+        }
+        val readElapsed = SystemClock.uptimeMillis() - captureRequestAt
+        if (entries == null) {
+            val cancelled = captureCancelled
+            val failureHint = if (cancelled) null else
+                (ScreenshotSelectionManager.get().lastCaptureError() ?: "截图未完成，已停止保存")
+            module.logd(
+                if (cancelled) Log.INFO else Log.WARN, TAG,
+                "截图快照读取未完成 cancelled=$cancelled elapsed=${readElapsed}ms reason=$failureHint"
+            )
+            finishCapture(
+                token, failureHint,
+                if (cancelled) Log.INFO else Log.WARN,
+                if (cancelled) null else "长截图失败：选区快照读取失败 elapsed=${readElapsed}ms"
+            )
+            return
+        }
+        ScreenshotSelectionManager.get().exit()
+        if (entries.size != wanted) {
+            entries.forEach { it.second?.recycle() }
+            module.logd(Log.WARN, TAG, "截图快照数量不一致 wanted=$wanted got=${entries.size}")
+            val mismatchHint = ScreenshotSelectionManager.get().lastCaptureError()
+                ?: "选中内容已失效，请重新选择后截图"
+            finishCapture(
+                token, mismatchHint, Log.WARN, "长截图失败：选区内容已失效 wanted=$wanted got=${entries.size}"
+            )
+            return
+        }
+        module.logd(Log.INFO, TAG, "截图快照读取完成 count=${entries.size} elapsed=${readElapsed}ms")
+        beginCapture(token, activity, entries)
+    }
+
+    private fun beginCapture(token: Int, activity: Activity, entries: List<Pair<View?, Bitmap?>>) {
+        if (token != captureSeq || !capturing) {
+            entries.forEach { it.second?.recycle() }
+            return
+        }
+        capturePhase = PHASE_CAPTURE
+        captureSessionAt = SystemClock.uptimeMillis()
+        val splitPages = HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_SPLIT_PAGES, false)
+        val stream = if (!captureShare && !splitPages) {
+            StreamSave(captureDecor) { uri -> onStreamFinished(token, uri) }
+        } else {
+            null
+        }
+        val created = CaptureSession(
+            activity,
+            entries,
+            progress = { stage, done, total -> offerProgress(token, stage, done, total) },
+            stream = stream
+        ) { parts ->
+            onSessionFinished(token, parts)
+        }
+        session = created
+        try {
+            created.start()
+        } catch (throwable: Throwable) {
+            module.logd(Log.ERROR, TAG, "截图会话启动失败: $throwable", throwable)
+            finishCapture(token, "截图未完成，已停止保存", Log.ERROR, "长截图失败：会话启动异常 $throwable")
+        }
+    }
+
+    private fun onSessionFinished(token: Int, parts: List<List<Bitmap>>?) {
+        if (token != captureSeq || !capturing) {
+            parts?.forEach { group -> group.forEach { it.recycle() } }
+            return
+        }
+        session = null
+        val now = SystemClock.uptimeMillis()
+        if (parts == null) {
+            val cancelled = captureCancelled
+            module.logd(
+                if (cancelled) Log.INFO else Log.WARN, TAG,
+                "截图绘制未完成 cancelled=$cancelled elapsed=${now - captureRequestAt}ms"
+            )
+            finishCapture(
+                token, if (cancelled) null else "截图未完成，已停止保存",
+                if (cancelled) Log.INFO else Log.WARN, null
+            )
+            return
+        }
+        if (captureCancelled) {
+            parts.forEach { group -> group.forEach { it.recycle() } }
+            finishCapture(token, null, Log.INFO, "长截图已取消")
+            return
+        }
+        module.logd(
+            Log.INFO, TAG,
+            "截图绘制完成 耗时=${now - captureSessionAt}ms 单元=${parts.size} " +
+                "分块=${parts.sumOf { it.size }} 累计=${now - captureRequestAt}ms"
+        )
+        saveAndShare(token, parts)
+    }
+
+    private fun onStreamFinished(token: Int, uri: Uri?) {
+        if (token != captureSeq || !capturing) return
+        if (uri == null) {
+            val cancelled = captureCancelled
+            if (!cancelled) {
+                module.logd(
+                    Log.ERROR, TAG,
+                    "流式截图保存失败 elapsed=${SystemClock.uptimeMillis() - captureRequestAt}ms"
                 )
             }
-            saveAndShare(
-                activity.applicationContext, image, share, SOURCE_SELECTION,
-                resolveDecor(activity, units)
+            finishCapture(
+                token, if (cancelled) null else "截图未完成，已停止保存",
+                if (cancelled) Log.INFO else Log.ERROR, null
             )
+            return
         }
+        val source = captureSource
+        val suffix = if (source == SOURCE_COMMENT) "（单条长按截图 #50）" else ""
+        val message = if (source == SOURCE_COMMENT) COMMENT_SAVED_TEXT else SAVED_TEXT
+        finishCapture(token, message, Log.INFO, "流式截图直接保存完成: $uri$suffix")
     }
 
-    private fun captureUnitsAsync(
-        activity: Activity,
-        units: List<View>,
-        callback: ScreenshotRenderer.BitmapCallback
+    private fun finishCapture(
+        token: Int, toastMessage: String?, logLevel: Int = Log.INFO, logMessage: String? = null
     ) {
-        captureUnitAt(activity, units, 0, ScreenshotRenderer.backgroundColor(activity), ArrayList(), callback)
-    }
-
-    private fun captureUnitAt(
-        activity: Activity, units: List<View>, index: Int,
-        background: Int, parts: MutableList<Bitmap>,
-        callback: ScreenshotRenderer.BitmapCallback
-    ) {
-        if (index >= units.size) {
-            var composed: Bitmap? = null
-            if (parts.isNotEmpty()) {
-                if (parts.size == 1) {
-                    composed = parts[0]
-                } else {
-                    composed = ScreenshotRenderer.composeVertical(activity, parts, background)
-                    for (part in parts) {
-                        if (!part.isRecycled) {
-                            part.recycle()
-                        }
-                    }
-                }
-            }
-            callback.onCaptured(composed)
-            return
-        }
-        val unit = units[index]
-        val cleanup = ScreenshotCleanupHelper()
-        ScreenshotLog.i("截图诊断 截图路径 单元=" + unit.javaClass.name
-                    + " WebView=" + ScreenshotSelectionManager.isWebView(unit)
-                    + " w=" + unit.width + " h=" + unit.height
-                    + " 屏幕内=" + isMostlyOnScreen(unit)
+        if (token != captureSeq || !capturing) return
+        val now = SystemClock.uptimeMillis()
+        val phase = capturePhase
+        val cancelled = captureCancelled
+        val sessionAt = captureSessionAt
+        val encodeAt = captureEncodeAt
+        val readMs = if (sessionAt > 0) sessionAt - captureRequestAt else 0L
+        val drawMs = if (sessionAt > 0) (if (encodeAt > 0) encodeAt else now) - sessionAt else 0L
+        val saveMs = if (encodeAt > 0) now - encodeAt else 0L
+        val context = captureContext
+        val activity = captureActivity.get()
+        dismissProgress()
+        session = null
+        capturing = false
+        capturePhase = PHASE_IDLE
+        captureCancelled = false
+        captureActivity = WeakReference(null)
+        captureContext = null
+        captureDecor = null
+        captureShare = false
+        captureSource = SOURCE_SELECTION
+        if (logMessage != null) module.logd(logLevel, TAG, logMessage)
+        module.logd(
+            Log.INFO, TAG,
+            "长截图结束 phase=$phase cancelled=$cancelled elapsed=${now - captureRequestAt}ms " +
+                "读取=${readMs}ms 绘制=${drawMs}ms 保存=${saveMs}ms"
         )
+        try {
+            PostImageSaveButtonHook.resumeAfterCapture()
+            ArchiveSaveHook.resumeAfterCapture()
+        } catch (throwable: Throwable) {
+            module.logd(Log.DEBUG, TAG, "截图结束恢复宿主钩子失败: $throwable")
+        }
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            try {
+                refreshEntry(activity)
+            } catch (throwable: Throwable) {
+                module.logd(Log.DEBUG, TAG, "截图结束刷新入口失败: $throwable")
+            }
+        }
+        if (toastMessage != null && context != null) toast(context, toastMessage)
+    }
 
-        val originalBounds = intArrayOf(
-            unit.left, unit.top, unit.right, unit.bottom
+    private fun cancelCapture() {
+        if (!capturing || captureCancelled) return
+        captureCancelled = true
+        val token = captureSeq
+        val phase = capturePhase
+        module.logd(
+            Log.INFO, TAG,
+            "截图被取消 phase=$phase elapsed=${SystemClock.uptimeMillis() - captureRequestAt}ms"
         )
-        if (!ScreenshotSelectionManager.isWebView(unit)) {
-            try {
-                ScreenshotRenderer.layoutForCapture(unit)
-                val again = cleanup.hideInside(unit)
-                if (again > 0 && ScreenshotSelectionManager.get().isDebug()) {
-                    ScreenshotLog.i("截图诊断 补隐藏=$again")
-                }
-            } catch (throwable: Throwable) {
-                module.logd(Log.DEBUG, TAG, "补隐藏失败: $throwable")
-            }
+        dismissProgress()
+        if (phase == PHASE_READING) {
+            val manager = ScreenshotSelectionManager.get()
+            if (manager.isActive()) manager.exit()
+            return
         }
-
-        val innerWebs = if (ScreenshotSelectionManager.isWebView(unit)) {
-            ArrayList<android.webkit.WebView>()
-        } else {
-            collectWebViews(unit, 4)
-        }
-        val next = ScreenshotRenderer.BitmapCallback { part ->
+        val current = session
+        if (current != null) {
             try {
-                WebViewHider.restore(unit)
-                for (web in innerWebs) {
-                    WebViewHider.restore(web)
-                }
+                current.cancel()
             } catch (throwable: Throwable) {
-                module.logd(Log.DEBUG, TAG, "还原网页隐藏失败: $throwable")
-            }
-            try {
-                cleanup.restore()
-            } catch (throwable: Throwable) {
-                module.logd(Log.DEBUG, TAG, "还原隐藏内容失败: $throwable")
-            }
-            if (part != null) {
-                if (ScreenshotSelectionManager.get().isDebug()) {
-                    ScreenshotLog.i("截图诊断 单元视图 h=" + unit.height
-                                + " w=" + unit.width + " -> 位图 " + part.width + "x"
-                                + part.height
-                    )
-                }
-                parts.add(part)
-            }
-            captureUnitAt(activity, units, index + 1, background, parts, callback)
-        }
-        if (ScreenshotSelectionManager.isWebView(unit)) {
-            val started = booleanArrayOf(false)
-
-            val refreshHide: (Runnable) -> Unit = { hideDone ->
-                try {
-                    WebViewHider.hide(unit, ScreenshotCleanupHelper.currentRules(), hideDone)
-                } catch (throwable: Throwable) {
-                    module.logd(Log.DEBUG, TAG, "重隐藏脚本失败: $throwable")
-                    hideDone.run()
-                }
-            }
-            val start = Runnable {
-                if (!started[0]) {
-                    started[0] = true
-                    ScreenshotRenderer.captureWebViewAsync(
-                        activity, unit, background, next, refreshHide
-                    )
-                }
-            }
-            var injected = false
-            try {
-                injected = WebViewHider.hide(unit, ScreenshotCleanupHelper.currentRules(), start)
-            } catch (throwable: Throwable) {
-                module.logd(Log.DEBUG, TAG, "注入隐藏脚本失败: $throwable")
-            }
-            if (!injected) {
-                start.run()
+                module.logd(Log.WARN, TAG, "截图取消失败: $throwable")
+                finishCapture(token, null)
             }
             return
         }
-        val drawn = booleanArrayOf(false)
-        val draw = Runnable {
-            if (drawn[0]) {
-                return@Runnable
-            }
-            drawn[0] = true
-            val preDraw = Runnable {
-                try {
-                    val count = cleanup.hideInside(unit)
-                    if (count > 0 && ScreenshotSelectionManager.get().isDebug()) {
-                        ScreenshotLog.i("截图诊断 绘制前隐藏=$count")
-                    }
-                } catch (throwable: Throwable) {
-                    module.logd(Log.DEBUG, TAG, "绘制前隐藏失败: $throwable")
-                }
-            }
-            var part: Bitmap? = null
-            try {
-                part = ScreenshotRenderer.captureUnit(unit, background, preDraw)
-            } catch (throwable: Throwable) {
-                module.logd(Log.ERROR, TAG, "截图失败: $throwable", throwable)
-            } finally {
-                try {
-                    unit.layout(
-                        originalBounds[0], originalBounds[1], originalBounds[2], originalBounds[3]
-                    )
-                    unit.requestLayout()
-                } catch (ignored: Throwable) {
-                }
-            }
-            next.onCaptured(part)
-        }
-        if (innerWebs.isEmpty()) {
-            draw.run()
-            return
-        }
-        ScreenshotLog.i("截图诊断 单元内嵌网页=" + innerWebs.size)
-        val pending = intArrayOf(innerWebs.size)
-        val readyOne = Runnable {
-            pending[0] = pending[0] - 1
-            if (pending[0] <= 0) {
-                draw.run()
-            }
-        }
-        val rules = ScreenshotCleanupHelper.currentRules()
-        for (web in innerWebs) {
-            var injected = false
-            try {
-                injected = WebViewHider.hide(web, rules, readyOne)
-            } catch (throwable: Throwable) {
-                module.logd(Log.DEBUG, TAG, "内嵌网页隐藏失败: $throwable")
-            }
-            if (!injected) {
-                readyOne.run()
-            }
-        }
-        unit.postDelayed(Runnable { draw.run() }, 700)
+        if (phase == PHASE_ENCODING) return
+        finishCapture(token, null)
     }
 
-    private fun collectWebViews(root: View, limit: Int): ArrayList<android.webkit.WebView> {
-        val found = ArrayList<android.webkit.WebView>()
-        val queue = ArrayDeque<View>()
-        queue.add(root)
-        var visited = 0
-        while (queue.isNotEmpty() && visited++ < 400 && found.size < limit) {
-            val current = queue.poll() ?: break
-            if (current !== root && ScreenshotSelectionManager.isWebView(current)) {
-                found.add(current as android.webkit.WebView)
-                continue
-            }
-            if (current is ViewGroup) {
-                for (i in 0 until current.childCount) {
-                    queue.add(current.getChildAt(i))
-                }
-            }
-        }
-        return found
-    }
-
-    private fun saveAndShare(context: Context, image: Bitmap, share: Boolean) {
-        saveAndShare(context, image, share, SOURCE_SELECTION)
-    }
-
-    private fun resolveDecor(activity: Activity?, units: List<View>?): ScreenshotDecor? {
+    private fun resolveDecor(activity: Activity, comment: () -> ScreenshotDecor?): ScreenshotDecor? {
         if (!HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_QRCODE, false)) {
+            module.logd(Log.DEBUG, TAG, "截图二维码开关已关闭")
             return null
         }
         return try {
-            val decor = ScreenshotDecorResolver.resolve(activity, units)
+            val selected = comment()
+            val decor = selected ?: ScreenshotDecorResolver.resolvePost(activity)
             if (decor != null) {
-                module.logd(Log.INFO, TAG, "截图二维码信息: " + decor.shareUrl + " | " + decor.title)
+                module.logd(Log.INFO, TAG, if (selected == null) "截图二维码已解析 帖子" else "截图二维码已解析 指定内容")
+            } else {
+                module.logd(Log.WARN, TAG, "截图二维码缺少链接 页面=${activity.javaClass.simpleName}")
             }
             decor
         } catch (t: Throwable) {
-            module.logd(Log.WARN, TAG, "截图二维码信息解析失败: " + t)
+            module.logd(Log.WARN, TAG, "截图二维码信息解析失败: " + t.javaClass.simpleName)
             null
         }
     }
 
-    private fun saveAndShare(
-        context: Context, image: Bitmap, share: Boolean,
-        source: Int, decor: ScreenshotDecor? = null
-    ) {
+    private fun saveAndShare(token: Int, parts: List<List<Bitmap>>) {
+        val context = captureContext
+        if (context == null) {
+            parts.forEach { group -> group.forEach { it.recycle() } }
+            finishCapture(token, "截图未完成，已停止保存", Log.WARN, "长截图失败：上下文已失效")
+            return
+        }
+        val share = captureShare
+        val source = captureSource
+        val decor = captureDecor
+        val background = captureBackground
+        val splitPages = !share && HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_SPLIT_PAGES, false)
         val shareNoSave = HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_SHARE_NO_SAVE, true)
+        capturePhase = PHASE_ENCODING
+        captureEncodeAt = SystemClock.uptimeMillis()
         Thread(Runnable {
             var result: Uri? = null
+            var savedUris: List<Uri> = emptyList()
+            var pageCount = 0
             var fellBackToCache = false
             var failure: String? = null
+            var stoppedEarly = false
+            val cancelled = { captureCancelled || token != captureSeq }
+            val report = { done: Int, total: Int ->
+                offerProgress(token, if (splitPages) "正在保存分页" else "正在保存截图", done, total)
+            }
             try {
-                if (share) {
-                    if (shareNoSave) {
-
-                        result = ScreenshotExporter.prepareShareScreenshot(image, context, decor)
-                        if (result == null) {
-                            failure = "临时分享文件创建失败"
-                        }
-                    } else {
-                        result = ScreenshotExporter.saveScreenshot(image, context, decor)
-                        if (result == null) {
-                            fellBackToCache = true
-                            result = ScreenshotExporter.prepareShareScreenshot(image, context, decor)
-                        }
+                if (splitPages) {
+                    val uris = ScreenshotPages.save(parts, context, decor, background, report, cancelled)
+                    if (uris.isNotEmpty()) savedUris = uris
+                    if (cancelled()) {
+                        stoppedEarly = true
+                    } else if (uris.isNotEmpty()) {
+                        result = uris.first()
+                        pageCount = uris.size
                     }
                 } else {
-                    result = ScreenshotExporter.saveScreenshot(image, context, decor)
+                    fun export(cache: Boolean) = ScreenshotExporter.exportParts(
+                        parts, context, decor, cache, background, report, cancelled
+                    )
+                    result = export(share && shareNoSave)
+                    if (result == null && share && !shareNoSave && !cancelled()) {
+                        fellBackToCache = true
+                        result = export(true)
+                    }
+                    result?.let { savedUris = listOf(it) }
+                    if (result == null && cancelled()) stoppedEarly = true
                 }
             } catch (throwable: Throwable) {
                 failure = throwable.toString()
+            } finally {
+                parts.forEach { group -> group.forEach { it.recycle() } }
             }
             val uri = result
-            val cacheFallback = fellBackToCache
             val error = failure
+            val stopped = stoppedEarly || captureCancelled || token != captureSeq
+            val pages = pageCount
+            val fallback = fellBackToCache
+            val saved = savedUris
             mainHandler.post {
-                if (uri == null) {
-                    module.logd(
-                        Log.ERROR, TAG,
-                        (if (share) "准备分享截图失败: " else "保存截图失败: ") + error
-                    )
-                    toast(context, if (share) "分享截图失败" else saveFailureText(source))
-                    return@post
-                }
-                if (share) {
-                    if (cacheFallback) {
-                        module.logd(Log.WARN, TAG, "相册保存失败，已回退缓存临时文件并分享: $uri")
-                    } else if (shareNoSave) {
-                        module.logd(Log.INFO, TAG, "分享截图使用缓存临时文件: $uri")
-                    } else {
-                        module.logd(Log.INFO, TAG, "分享截图已保存到相册: $uri")
-                    }
-                    try {
-                        ScreenshotExporter.shareScreenshot(context, uri)
-                    } catch (throwable: Throwable) {
-                        module.logd(Log.ERROR, TAG, "分享截图失败: $throwable", throwable)
-                        toast(context, "分享失败")
-                    }
-                } else {
-                    val suffix = if (source == SOURCE_COMMENT) "（单条长按截图 #50）" else ""
-                    module.logd(
-                        Log.INFO, TAG, "截图保存完成: $uri$suffix"
-                    )
-                    toast(context, if (source == SOURCE_COMMENT) COMMENT_SAVED_TEXT else SAVED_TEXT)
-                }
+                onExportFinished(token, context, uri, saved, error, stopped, pages, fallback)
             }
         }, if (share) "heybox-screenshot-share" else "heybox-screenshot-save").start()
+    }
+
+    private fun onExportFinished(
+        token: Int, context: Context, uri: Uri?, savedUris: List<Uri>, error: String?,
+        cancelled: Boolean,
+        pageCount: Int, fellBackToCache: Boolean
+    ) {
+        if (token != captureSeq || !capturing || cancelled || captureCancelled) {
+            if (savedUris.isNotEmpty()) cleanupSavedUris(context, savedUris)
+            if (token == captureSeq && capturing) {
+                finishCapture(
+                    token, null, Log.INFO,
+                    "长截图保存已取消，已后台清理新生成图片 ${savedUris.size} 个"
+                )
+            }
+            return
+        }
+        val share = captureShare
+        val source = captureSource
+        val elapsed = SystemClock.uptimeMillis() - captureEncodeAt
+        if (uri == null) {
+            module.logd(
+                Log.ERROR, TAG,
+                (if (share) "准备分享截图失败: " else "保存截图失败: ") + error + " elapsed=${elapsed}ms"
+            )
+            finishCapture(token, if (share) "分享截图失败" else saveFailureText(source), Log.ERROR, null)
+            return
+        }
+        if (share) {
+            val shareNoSave = HeyboxPrefs.getBoolean(App.KEY_SCREENSHOT_SHARE_NO_SAVE, true)
+            if (fellBackToCache) {
+                module.logd(Log.WARN, TAG, "相册保存失败，已回退缓存临时文件并分享: $uri")
+            } else if (shareNoSave) {
+                module.logd(Log.INFO, TAG, "分享截图使用缓存临时文件: $uri")
+            } else {
+                module.logd(Log.INFO, TAG, "分享截图已保存到相册: $uri")
+            }
+            var shareError: Throwable? = null
+            try {
+                ScreenshotExporter.shareScreenshot(context, uri)
+            } catch (throwable: Throwable) {
+                shareError = throwable
+                module.logd(Log.ERROR, TAG, "分享截图失败: $throwable", throwable)
+            }
+            finishCapture(
+                token, if (shareError != null) "分享失败" else null,
+                if (shareError != null) Log.ERROR else Log.INFO,
+                "分享截图完成: $uri elapsed=${elapsed}ms"
+            )
+        } else {
+            val suffix = if (source == SOURCE_COMMENT) "（单条长按截图 #50）" else ""
+            val pageInfo = if (pageCount > 1) " 分页=${pageCount}页" else ""
+            val pageToast = if (pageCount > 1) "，共${pageCount}张" else ""
+            val savedText = (if (source == SOURCE_COMMENT) COMMENT_SAVED_TEXT else SAVED_TEXT) + pageToast
+            finishCapture(
+                token, savedText, Log.INFO,
+                "截图保存完成: $uri$suffix$pageInfo elapsed=${elapsed}ms"
+            )
+        }
+    }
+
+    private fun cleanupSavedUris(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        Thread(Runnable {
+            var removed = 0
+            for (uri in uris) {
+                try {
+                    val ok = if (uri.scheme == "file") {
+                        uri.path?.let { File(it).delete() } ?: false
+                    } else {
+                        context.contentResolver.delete(uri, null, null) > 0
+                    }
+                    if (ok) removed++
+                } catch (throwable: Throwable) {
+                    module.logd(Log.WARN, TAG, "取消后清理新生成截图失败: $uri $throwable")
+                }
+            }
+            module.logd(Log.INFO, TAG, "取消后清理新生成截图 $removed/${uris.size} 个")
+        }, "heybox-screenshot-cleanup").start()
     }
 
     fun captureCommentDirectly(
@@ -945,6 +1541,7 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             return
         }
         mainHandler.post {
+            if (capturing || activity.isFinishing || activity.isDestroyed) return@post
             val unit = ScreenshotUnit.resolve(anyViewInComment)
             if (unit == null) {
                 toast(
@@ -956,28 +1553,11 @@ class ScreenshotCaptureHook(private val module: MainModule) {
             if (ScreenshotSelectionManager.get().isActive()) {
                 ScreenshotSelectionManager.get().exit()
             }
-            capturing = true
-            removeEntryButton()
-            PostImageSaveButtonHook.suspendForCapture()
-            ArchiveSaveHook.suspendForCapture()
-            captureUnitsAsync(activity, listOf(unit.view)) { image ->
-                capturing = false
-                PostImageSaveButtonHook.resumeAfterCapture()
-                ArchiveSaveHook.resumeAfterCapture()
-                if (image == null) {
-                    toast(activity, if (source == SOURCE_COMMENT) "截图失败，请重试" else "截图失败")
-                    return@captureUnitsAsync
-                }
-                module.logd(
-                    Log.INFO, TAG, "单条评论截图已渲染: "
-                            + image.width + "x" + image.height
-                            + " 来源=" + (if (source == SOURCE_COMMENT) "长按评论" else "复制菜单")
-                )
-                saveAndShare(
-                    activity.applicationContext, image, false, source,
-                    decor ?: resolveDecor(activity, listOf(unit.view))
-                )
-            }
+            val resolved = resolveDecor(activity) { decor ?: ScreenshotDecorResolver.resolveCommentOnly(unit.view) }
+            val now = SystemClock.uptimeMillis()
+            val token = startCaptureRun(activity, false, source, resolved, now)
+            showProgress(token, activity)
+            beginCapture(token, activity, listOf(unit.view to null))
         }
     }
 
@@ -990,13 +1570,6 @@ class ScreenshotCaptureHook(private val module: MainModule) {
         return content as? ViewGroup
     }
 
-    private fun isTarget(activity: Activity): Boolean {
-        return try {
-            MainModule.TARGET_PKG == activity.packageName
-        } catch (throwable: Throwable) {
-            false
-        }
-    }
 
     private fun toast(context: Context, message: String) {
         try {
@@ -1080,9 +1653,8 @@ class ScreenshotCaptureHook(private val module: MainModule) {
     companion object {
 
         private const val TAG = "BetterHeybox"
-        private const val POLL_INTERVAL_MS = 1200L
+        private const val PROGRESS_INTERVAL_MS = 80L
 
-        private const val RESUME_SETTLE_MS = 260L
         private const val UI_ANIM_MS = 140L
         private const val ACCENT = 0xFF3B82F6.toInt()
         private const val SAVED_TEXT = "已保存到相册 Pictures/Heybox"
@@ -1090,6 +1662,11 @@ class ScreenshotCaptureHook(private val module: MainModule) {
 
         const val SOURCE_SELECTION = 0
         const val SOURCE_COMMENT = 1
+
+        private const val PHASE_IDLE = 0
+        private const val PHASE_READING = 1
+        private const val PHASE_CAPTURE = 2
+        private const val PHASE_ENCODING = 3
 
         @Volatile
         private var instance: ScreenshotCaptureHook? = null

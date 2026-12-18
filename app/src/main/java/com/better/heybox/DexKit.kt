@@ -177,6 +177,16 @@ object DexKit {
             return out
         }
 
+        fun noArgMethods(owner: String, returnType: String): List<Method> {
+            val matcher = MethodMatcher.create().declaredClass(owner).returnType(returnType).paramCount(0)
+            return bridge.findMethod(FindMethod.create().matcher(matcher)).mapNotNull { data ->
+                runCatching { data.getMethodInstance(cl) }.getOrNull()?.takeIf { method ->
+                    method.declaringClass.name == owner && method.returnType.name == returnType &&
+                        method.parameterTypes.isEmpty() && !Modifier.isStatic(method.modifiers)
+                }
+            }
+        }
+
         fun classesUsingStrings(strings: List<String>, packages: Array<String>): List<Class<*>> {
             var query = FindClass.create().matcher(ClassMatcher.create().usingStrings(strings))
             if (packages.isNotEmpty()) {

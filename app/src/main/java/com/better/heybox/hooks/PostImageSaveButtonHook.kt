@@ -1,5 +1,6 @@
 package com.better.heybox.hooks
 
+
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import com.better.heybox.App
 import com.better.heybox.MainModule
 import com.better.heybox.ThemeUtils
+import com.better.heybox.util.ScreenshotDecorResolver
 import com.better.heybox.util.ScreenshotIds
 import com.better.heybox.util.ScreenshotSelectionManager
 import java.lang.ref.WeakReference
@@ -168,19 +170,7 @@ class PostImageSaveButtonHook(private val module: MainModule) {
         } catch (_: Throwable) { emptyList() }
     }
 
-    private fun postModel(host: Activity): Any? {
-        try {
-            val base = Class.forName("com.max.xiaoheihe.module.bbs.post.ui.activitys.v2.BasePostPageActivityV2", false, host.classLoader)
-            if (!base.isInstance(host)) return null
-            for (name in POST_MODEL_GETTERS) {
-                val holder = try { base.getMethod(name).invoke(host) } catch (_: Throwable) { null } ?: continue
-                val post = try { holder.javaClass.getMethod("Z").invoke(holder) } catch (_: Throwable) { null }
-                if (post != null) return post
-            }
-        } catch (_: Throwable) { }
-        return null
-    }
-
+    private fun postModel(host: Activity): Any? = ScreenshotDecorResolver.postModel(host)
     private fun refresh(host: Activity) {
         if (captureSuspended) {
             removeButton()
@@ -285,7 +275,6 @@ class PostImageSaveButtonHook(private val module: MainModule) {
     }
 
     companion object {
-        private val POST_MODEL_GETTERS = arrayOf("u5", "s5", "v5", "b5")
         private var current = WeakReference<PostImageSaveButtonHook>(null)
 
         @JvmStatic

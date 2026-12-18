@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
+import android.widget.ImageView
 import android.widget.TextView
 import com.better.heybox.App
 import com.better.heybox.HeyboxPrefs
@@ -316,7 +317,15 @@ class ScreenshotCleanupHelper {
             return smallContainer(view, 140)
         }
         if (irrelevant && isIrrelevantTitle(textOf(view))) {
-            return irrelevantContainer(view)
+            val row = view.parent as? ViewGroup
+            val list = row?.parent as? ViewGroup
+            if (row != null && list != null && isSimpleCardList(list, row)) {
+                if (isSearchItem(row) && row.getChildAt(1) === view) {
+                    return searchItemTarget(list, row)
+                }
+            } else if (row == null || !isPostBodyContainer(row)) {
+                return irrelevantContainer(view)
+            }
         }
         if (likeCount && isLikeControl(view)) {
             return view
@@ -509,6 +518,40 @@ class ScreenshotCleanupHelper {
             }
         }
         return false
+    }
+
+    private fun isSimpleCardList(list: ViewGroup, row: ViewGroup): Boolean {
+        if (ScreenshotIds.entryName(list) == "rv_simple_card") return true
+        val parent = list.parent as? View ?: return false
+        return isPostBodyContainer(parent) && isRecyclerView(list) && !isSearchRowId(list) &&
+            hasSimpleCardShape(row)
+    }
+
+    private fun hasSimpleCardShape(item: ViewGroup): Boolean {
+        if (item.childCount != 4) return false
+        val divider = item.getChildAt(2)
+        return item.getChildAt(0) is ImageView && item.getChildAt(1) is TextView &&
+            divider !is ViewGroup && divider !is TextView && divider !is ImageView &&
+            item.getChildAt(3) is TextView
+    }
+
+    private fun isSearchItem(item: View): Boolean {
+        if (item !is ViewGroup || !hasSimpleCardShape(item)) return false
+        val title = textOf(item.getChildAt(1)).trimEnd(':', '：', '·', '.', '。', '>', '》', ' ')
+        return title in SEARCH_TITLES && textOf(item.getChildAt(3)).isNotEmpty() &&
+            !containsPostBody(item)
+    }
+
+    private fun searchItemTarget(list: ViewGroup, row: ViewGroup): View {
+        if (list.childCount > 16 || list.height > list.resources.displayMetrics.heightPixels * 0.55f ||
+            list.canScrollHorizontally(-1) || list.canScrollHorizontally(1) ||
+            list.canScrollVertically(-1) || list.canScrollVertically(1)
+        ) return row
+        for (i in 0 until list.childCount) {
+            val item = list.getChildAt(i)
+            if (item !== row && !isSearchItem(item)) return row
+        }
+        return list
     }
 
     private fun irrelevantContainer(title: View): View {
@@ -752,6 +795,8 @@ class ScreenshotCleanupHelper {
         private val IRRELEVANT_HINTS = arrayOf(
             "相关", "搜索", "推荐", "都在", "猜你", "大家还", "相似", "话题", "合集", "活动"
         )
+
+        private val SEARCH_TITLES = setOf("相关搜索", "都在搜", "大家还在搜", "相似搜索")
 
         private val SEARCH_ROW_IDS = arrayOf(
             "rv_search_query",
